@@ -1,0 +1,4 @@
+node_modules/
+dist/
+.env
+k8s/secrets/*.pem
