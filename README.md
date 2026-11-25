@@ -4,27 +4,7 @@ A small copy of a GPU cloud's Managed Inference product: an OpenAI-compatible AP
 
 ## Architecture
 
-```
-                 ┌──────────────┐  JWKS / revoked jti
-   client ──────▶│   gateway    │◀──────────────────┐
-  (API key or    │  :8080       │                   │
-   OAuth JWT)    └──┬───┬───┬───┘            ┌──────┴───────┐
-                    │   │   │ HTTP           │ auth-service │ :8081
-         cache/rate │   │   └──────────────▶ │ (OAuth2 CC)  │
-         limit      │   │                    └──────────────┘
-              ┌─────▼┐  │ HTTP  ┌──────────────┐
-              │Redis │  └──────▶│ model-worker │ :8082 (fake LLM)
-              └──────┘          └──────────────┘
-                    │ publish usage event
-              ┌─────▼──────────┐   consume   ┌───────────────────┐
-              │   RabbitMQ     │────────────▶│ metering-consumer │ :8083 (health only)
-              │ exchange usage │             └─────────┬─────────┘
-              └────────────────┘                       │ write
-   admin / org ┌──────────────┐                 ┌──────▼─────┐
-   usage API ─▶│  admin-api   │────────────────▶│  Postgres  │
-               │  :8084       │                 └────────────┘
-               └──────────────┘
-```
+![Mini Inference Lab architecture](docs/architecture.svg)
 
 One request, end to end:
 

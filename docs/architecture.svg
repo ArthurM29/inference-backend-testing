@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 620" role="img" aria-label="Mini Inference Lab architecture"><style>.bg{fill:#ffffff}.box{fill:#f3f6fa;stroke:#c9d1dd;stroke-width:1.2}.ext{fill:none;stroke:#556274;stroke-width:1.2;stroke-dasharray:5 4}.acc{fill:#2557a7}.pill{fill:#ffffff;stroke:#c9d1dd}.pill.dlq{stroke:#b4441c}.t{fill:#17202c;font:600 15px system-ui,-apple-system,Segoe UI,sans-serif}.tacc{fill:#ffffff;font:600 16px system-ui,-apple-system,Segoe UI,sans-serif}.s,.lbl{fill:#556274;font:12px system-ui,-apple-system,Segoe UI,sans-serif}.sacc{fill:#ffffff;opacity:.85;font:12px system-ui,-apple-system,Segoe UI,sans-serif}.edge{fill:none;stroke:#556274;stroke-width:1.5}.head{fill:#556274}@media (prefers-color-scheme:dark){.bg{fill:#121821}.box{fill:#1a2230;stroke:#3a4556;stroke-width:1.2}.ext{fill:none;stroke:#9aa7b8;stroke-width:1.2;stroke-dasharray:5 4}.acc{fill:#6f9ef0}.pill{fill:#121821;stroke:#3a4556}.pill.dlq{stroke:#ef8a5e}.t{fill:#e4e9f0;font:600 15px system-ui,-apple-system,Segoe UI,sans-serif}.tacc{fill:#0d1420;font:600 16px system-ui,-apple-system,Segoe UI,sans-serif}.s,.lbl{fill:#9aa7b8;font:12px system-ui,-apple-system,Segoe UI,sans-serif}.sacc{fill:#0d1420;opacity:.85;font:12px system-ui,-apple-system,Segoe UI,sans-serif}.edge{fill:none;stroke:#9aa7b8;stroke-width:1.5}.head{fill:#9aa7b8}}</style><rect class="bg" width="1040" height="620" rx="12"/><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker></defs><rect class="ext" x="20" y="112" width="120" height="56" rx="10"/><text class="t" x="80.0" y="136.0" text-anchor="middle">client</text><text class="s" x="80.0" y="154.0" text-anchor="middle">API key or JWT</text>
+<rect class="ext" x="20" y="422" width="120" height="56" rx="10"/><text class="t" x="80.0" y="446.0" text-anchor="middle">org / admin</text><text class="s" x="80.0" y="464.0" text-anchor="middle">usage · keys</text>
+<rect class="acc" x="240" y="100" width="170" height="100" rx="10"/><text class="tacc" x="325.0" y="146.0" text-anchor="middle">gateway</text><text class="sacc" x="325.0" y="164.0" text-anchor="middle">:8080 · 2 pods in k8s</text>
+<rect class="box" x="540" y="20" width="180" height="60" rx="10"/><text class="t" x="630.0" y="46.0" text-anchor="middle">auth-service</text><text class="s" x="630.0" y="64.0" text-anchor="middle">:8081 · OAuth2 + JWKS</text>
+<rect class="box" x="540" y="110" width="180" height="60" rx="10"/><text class="t" x="630.0" y="136.0" text-anchor="middle">model-worker</text><text class="s" x="630.0" y="154.0" text-anchor="middle">:8082 · fake LLM</text>
+<rect class="box" x="240" y="280" width="170" height="70" rx="10"/><text class="t" x="325.0" y="311.0" text-anchor="middle">Redis</text><text class="s" x="325.0" y="329.0" text-anchor="middle">apikey · ratelimit · jti</text>
+<rect class="box" x="540" y="250" width="180" height="130" rx="10"/>
+<text class="t" x="630" y="276" text-anchor="middle">RabbitMQ</text>
+<text class="s" x="630" y="294" text-anchor="middle">exchange usage</text>
+<rect class="pill" x="558" y="304" width="144" height="26" rx="13"/><text class="s" x="630" y="321" text-anchor="middle">usage.events</text>
+<rect class="pill dlq" x="558" y="340" width="144" height="26" rx="13"/><text class="s" x="630" y="357" text-anchor="middle">usage.dead (DLQ)</text>
+<rect class="box" x="820" y="287" width="180" height="56" rx="10"/><text class="t" x="910.0" y="311.0" text-anchor="middle">metering-consumer</text><text class="s" x="910.0" y="329.0" text-anchor="middle">:8083 · /stats</text>
+<rect class="box" x="240" y="420" width="170" height="60" rx="10"/><text class="t" x="325.0" y="446.0" text-anchor="middle">admin-api</text><text class="s" x="325.0" y="464.0" text-anchor="middle">:8084</text>
+<rect class="box" x="240" y="540" width="760" height="60" rx="10"/><text class="t" x="620.0" y="566.0" text-anchor="middle">Postgres</text><text class="s" x="620.0" y="584.0" text-anchor="middle">orgs · api_keys · oauth_clients · models · usage_records · daily_usage</text>
+<path class="edge" d="M140 140 H234" marker-end="url(#ah)"/>
+<text class="lbl" x="188" y="132" text-anchor="middle">request</text>
+<path class="edge" d="M360 100 V50 H534" marker-end="url(#ah)"/>
+<text class="lbl" x="455" y="42" text-anchor="middle">fetch JWKS</text>
+<path class="edge" d="M410 140 H534" marker-end="url(#ah)"/>
+<text class="lbl" x="472" y="132" text-anchor="middle">POST /generate</text>
+<path class="edge" d="M325 200 V274" marker-end="url(#ah)"/>
+<text class="lbl" x="318" y="232" text-anchor="end">key cache · rate</text>
+<text class="lbl" x="318" y="248" text-anchor="end">limit · revoked jti</text>
+<path class="edge" d="M410 165 H505 V317 H552" marker-end="url(#ah)"/>
+<text class="lbl" x="515" y="226" text-anchor="start">publish usage</text>
+<text class="lbl" x="515" y="242" text-anchor="start">event (confirmed)</text>
+<path class="edge" d="M410 185 H470 V534" marker-end="url(#ah)"/>
+<text class="lbl" x="478" y="404" text-anchor="start">key lookup</text>
+<text class="lbl" x="478" y="420" text-anchor="start">on cache miss</text>
+<path class="edge" d="M720 315 H814" marker-end="url(#ah)"/>
+<text class="lbl" x="767" y="307" text-anchor="middle">consume</text>
+<path class="edge" d="M910 343 V534" marker-end="url(#ah)"/>
+<text class="lbl" x="902" y="440" text-anchor="end">usage_records +</text>
+<text class="lbl" x="902" y="456" text-anchor="end">daily_usage, 1 tx</text>
+<path class="edge" d="M720 50 H1020 V570 H1006" marker-end="url(#ah)"/>
+<text class="lbl" x="870" y="42" text-anchor="middle">oauth_clients</text>
+<path class="edge" d="M140 450 H234" marker-end="url(#ah)"/>
+<text class="lbl" x="188" y="442" text-anchor="middle">HTTP</text>
+<path class="edge" d="M300 420 V356" marker-end="url(#ah)"/>
+<text class="lbl" x="292" y="392" text-anchor="end">revoke: DEL apikey</text>
+<path class="edge" d="M360 480 V534" marker-end="url(#ah)"/>
+<text class="lbl" x="368" y="512" text-anchor="start">keys · usage</text></svg>
