@@ -1,0 +1,122 @@
+name: mini-inference
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://lab:lab@postgres:5432/inference
+  REDIS_URL: redis://redis:6379
+  RABBIT_URL: amqp://lab:lab@rabbitmq:5672
+  AUTH_URL: http://auth-service:8081
+  ISSUER: http://auth-service:8081
+  MODEL_WORKER_URL: http://model-worker:8082
+  ADMIN_TOKEN: ${ADMIN_TOKEN:-admin-lab-token}
+
+x-app: &app
+  restart: unless-stopped
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+x-healthcheck: &hc
+  test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${PORT}/ready >/dev/null || exit 1"]
+  interval: 5s
+  timeout: 3s
+  retries: 20
+
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: lab, POSTGRES_PASSWORD: lab, POSTGRES_DB: inference }
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d inference"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment: { RABBITMQ_DEFAULT_USER: lab, RABBITMQ_DEFAULT_PASS: lab }
+    ports: ["5672:5672", "15672:15672"]
+    volumes: [rabbitdata:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  migrate:
+    image: mini-inference/migrate:dev
+    build: { context: ., args: { SERVICE: migrate } }
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  auth-service:
+    <<: *app
+    image: mini-inference/auth-service:dev
+    build: { context: ., args: { SERVICE: auth-service } }
+    environment:
+      <<: *app-env
+      PORT: "8081"
+      TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-300}
+    ports: ["8081:8081"]
+    healthcheck: *hc
+
+  model-worker:
+    restart: unless-stopped
+    image: mini-inference/model-worker:dev
+    build: { context: ., args: { SERVICE: model-worker } }
+    environment:
+      PORT: "8082"
+      TTFT_MS: ${TTFT_MS:-150}
+      TOKEN_MS: ${TOKEN_MS:-20}
+      FAIL_RATE: ${FAIL_RATE:-0}
+      HANG_RATE: ${HANG_RATE:-0}
+    ports: ["8082:8082"]
+    healthcheck: *hc
+
+  gateway:
+    <<: *app
+    image: mini-inference/gateway:dev
+    build: { context: ., args: { SERVICE: gateway } }
+    environment:
+      <<: *app-env
+      PORT: "8080"
+      MODEL_TIMEOUT_MS: ${MODEL_TIMEOUT_MS:-10000}
+    ports: ["8080:8080"]
+    healthcheck: *hc
+
+  metering-consumer:
+    <<: *app
+    image: mini-inference/metering-consumer:dev
+    build: { context: ., args: { SERVICE: metering-consumer } }
+    environment:
+      <<: *app-env
+      PORT: "8083"
+      CONSUMER_DELAY_MS: ${CONSUMER_DELAY_MS:-0}
+    ports: ["8083:8083"]
+    healthcheck: *hc
+
+  admin-api:
+    <<: *app
+    image: mini-inference/admin-api:dev
+    build: { context: ., args: { SERVICE: admin-api } }
+    environment:
+      <<: *app-env
+      PORT: "8084"
+    ports: ["8084:8084"]
+    healthcheck: *hc
+
+volumes:
+  pgdata:
+  rabbitdata:
