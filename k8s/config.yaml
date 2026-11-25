@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-config
+data:
+  REDIS_URL: redis://redis:6379
+  AUTH_URL: http://auth-service:8081
+  ISSUER: http://auth-service:8081
+  MODEL_WORKER_URL: http://model-worker:8082
+  TOKEN_TTL_SECONDS: "300"
+  APIKEY_CACHE_TTL_SECONDS: "60"
+  MODEL_TIMEOUT_MS: "10000"
+  TTFT_MS: "150"
+  TOKEN_MS: "20"
+  FAIL_RATE: "0"
+  HANG_RATE: "0"
+  CONSUMER_DELAY_MS: "0"

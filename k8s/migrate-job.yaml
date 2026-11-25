@@ -1,0 +1,19 @@
+apiVersion: batch/v1
+kind: Job
+metadata: { name: migrate }
+spec:
+  backoffLimit: 10
+  template:
+    metadata: { labels: { app: migrate } }
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: mini-inference/migrate:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: DATABASE_URL } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }

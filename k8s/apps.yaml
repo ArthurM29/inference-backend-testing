@@ -1,0 +1,204 @@
+# App services. They retry connections, so startup order doesn't matter;
+# readiness probes keep traffic away until dependencies are reachable.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: auth-service, labels: { app: auth-service } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: auth-service } }
+  template:
+    metadata: { labels: { app: auth-service } }
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: auth-service
+          image: mini-inference/auth-service:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8081 }]
+          env:
+            - { name: PORT, value: "8081" }
+            - name: REDIS_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: REDIS_URL } }
+            - name: ISSUER
+              valueFrom: { configMapKeyRef: { name: lab-config, key: ISSUER } }
+            - name: TOKEN_TTL_SECONDS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: TOKEN_TTL_SECONDS } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: DATABASE_URL } }
+            - name: JWT_PRIVATE_KEY_PEM
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: JWT_PRIVATE_KEY_PEM } }
+          readinessProbe: { httpGet: { path: /ready, port: 8081 }, periodSeconds: 5, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8081 }, initialDelaySeconds: 15, periodSeconds: 10, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: auth-service }
+spec:
+  selector: { app: auth-service }
+  ports: [{ port: 8081, targetPort: 8081 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: model-worker, labels: { app: model-worker } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: model-worker } }
+  template:
+    metadata: { labels: { app: model-worker } }
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: model-worker
+          image: mini-inference/model-worker:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8082 }]
+          env:
+            - { name: PORT, value: "8082" }
+            - name: TTFT_MS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: TTFT_MS } }
+            - name: TOKEN_MS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: TOKEN_MS } }
+            - name: FAIL_RATE
+              valueFrom: { configMapKeyRef: { name: lab-config, key: FAIL_RATE } }
+            - name: HANG_RATE
+              valueFrom: { configMapKeyRef: { name: lab-config, key: HANG_RATE } }
+          readinessProbe: { httpGet: { path: /ready, port: 8082 }, periodSeconds: 5, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8082 }, initialDelaySeconds: 15, periodSeconds: 10, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: model-worker }
+spec:
+  selector: { app: model-worker }
+  ports: [{ port: 8082, targetPort: 8082 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gateway, labels: { app: gateway } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway } }
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: gateway
+          image: mini-inference/gateway:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: PORT, value: "8080" }
+            - name: REDIS_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: REDIS_URL } }
+            - name: AUTH_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: AUTH_URL } }
+            - name: ISSUER
+              valueFrom: { configMapKeyRef: { name: lab-config, key: ISSUER } }
+            - name: MODEL_WORKER_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: MODEL_WORKER_URL } }
+            - name: APIKEY_CACHE_TTL_SECONDS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: APIKEY_CACHE_TTL_SECONDS } }
+            - name: MODEL_TIMEOUT_MS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: MODEL_TIMEOUT_MS } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: DATABASE_URL } }
+            - name: RABBIT_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: RABBIT_URL } }
+          readinessProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 5, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 15, periodSeconds: 10, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway }
+spec:
+  selector: { app: gateway }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: metering-consumer, labels: { app: metering-consumer } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: metering-consumer } }
+  template:
+    metadata: { labels: { app: metering-consumer } }
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: metering-consumer
+          image: mini-inference/metering-consumer:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8083 }]
+          env:
+            - { name: PORT, value: "8083" }
+            - name: CONSUMER_DELAY_MS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: CONSUMER_DELAY_MS } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: DATABASE_URL } }
+            - name: RABBIT_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: RABBIT_URL } }
+          readinessProbe: { httpGet: { path: /ready, port: 8083 }, periodSeconds: 5, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8083 }, initialDelaySeconds: 15, periodSeconds: 10, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: metering-consumer }
+spec:
+  selector: { app: metering-consumer }
+  ports: [{ port: 8083, targetPort: 8083 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: admin-api, labels: { app: admin-api } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: admin-api } }
+  template:
+    metadata: { labels: { app: admin-api } }
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: admin-api
+          image: mini-inference/admin-api:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8084 }]
+          env:
+            - { name: PORT, value: "8084" }
+            - name: REDIS_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: REDIS_URL } }
+            - name: AUTH_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: AUTH_URL } }
+            - name: ISSUER
+              valueFrom: { configMapKeyRef: { name: lab-config, key: ISSUER } }
+            - name: APIKEY_CACHE_TTL_SECONDS
+              valueFrom: { configMapKeyRef: { name: lab-config, key: APIKEY_CACHE_TTL_SECONDS } }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: DATABASE_URL } }
+            - name: ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: lab-secrets, key: ADMIN_TOKEN } }
+          readinessProbe: { httpGet: { path: /ready, port: 8084 }, periodSeconds: 5, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8084 }, initialDelaySeconds: 15, periodSeconds: 10, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: admin-api }
+spec:
+  selector: { app: admin-api }
+  ports: [{ port: 8084, targetPort: 8084 }]

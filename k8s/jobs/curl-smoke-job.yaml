@@ -1,0 +1,24 @@
+# Example in-cluster check. Replace it later with a Job that runs your own test suite.
+# Re-run: kubectl -n mini-inference delete job curl-smoke --ignore-not-found && kubectl -n mini-inference apply -f k8s/jobs/curl-smoke-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: curl-smoke
+  namespace: mini-inference
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: curl
+          image: curlimages/curl:8.11.1
+          command:
+            - sh
+            - -c
+            - >-
+              curl -fsS -H "Authorization: Bearer sk-lab-acme-0000000000000000000001"
+              http://gateway:8080/v1/models | grep -q fb-small && echo "curl smoke OK"
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }

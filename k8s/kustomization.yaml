@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mini-inference
+resources:
+  - namespace.yaml
+  - config.yaml
+  - infra.yaml
+  - migrate-job.yaml
+  - apps.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: lab-secrets
+    literals:
+      - POSTGRES_PASSWORD=lab
+      - RABBITMQ_DEFAULT_PASS=lab
+      - ADMIN_TOKEN=admin-lab-token
+      - DATABASE_URL=postgres://lab:lab@postgres:5432/inference
+      - RABBIT_URL=amqp://lab:lab@rabbitmq:5672
+    files:
+      - JWT_PRIVATE_KEY_PEM=secrets/jwt-private.pem
