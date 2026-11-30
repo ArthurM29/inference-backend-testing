@@ -7,7 +7,8 @@
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
     "migrate": "tsx db/migrate.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "vitest run tests/tests/e2e"
   },
   "dependencies": {
     "pg": "^8.13.0"
