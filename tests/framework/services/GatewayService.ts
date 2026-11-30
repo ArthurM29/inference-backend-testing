@@ -5,6 +5,7 @@ import type { Customer } from './AdminService.js';
 
 export interface Answer {
   requestId: string;
+  model: string;
   text: string;
   finishReason: 'stop' | 'length';
   promptTokens: number;
@@ -27,6 +28,7 @@ export class GatewayService {
     const { choices, usage } = response.data;
     return {
       requestId: response.headers['x-request-id'],
+      model: response.data.model,
       text: choices[0].message.content,
       finishReason: choices[0].finish_reason,
       promptTokens: usage.prompt_tokens,
