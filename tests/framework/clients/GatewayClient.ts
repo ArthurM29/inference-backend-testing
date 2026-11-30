@@ -1,0 +1,56 @@
+import type { AxiosRequestConfig } from 'axios';
+import { BaseClient } from './BaseClient.js';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatCompletionPayload {
+  model: string;
+  messages: ChatMessage[];
+  max_tokens?: number;
+  temperature?: number;
+  stream?: boolean;
+}
+
+export interface Model {
+  id: string;
+  object: 'model';
+  owned_by: string;
+}
+
+export interface ModelList {
+  object: 'list';
+  data: Model[];
+}
+
+export interface Usage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+
+export interface ChatCompletion {
+  id: string;
+  object: 'chat.completion';
+  created: number;
+  model: string;
+  choices: { index: number; message: ChatMessage; finish_reason: 'stop' | 'length' }[];
+  usage: Usage;
+}
+
+// Client for the gateway, acting as one customer (API key or access token).
+export class GatewayClient extends BaseClient {
+  constructor(credential: string) {
+    super(process.env.GATEWAY_URL ?? 'http://localhost:8080', { Authorization: `Bearer ${credential}` });
+  }
+
+  listModels(config?: AxiosRequestConfig) {
+    return this.http.get<ModelList>('/v1/models', config);
+  }
+
+  createChatCompletion(payload: ChatCompletionPayload, config?: AxiosRequestConfig) {
+    return this.http.post<ChatCompletion>('/v1/chat/completions', payload, config);
+  }
+}

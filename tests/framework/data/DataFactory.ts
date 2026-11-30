@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateOrgPayload } from '../clients/AdminClient.js';
+import type { ChatCompletionPayload } from '../clients/GatewayClient.js';
 
 // Builds valid, unique test data. Pass overrides for the fields a test cares about.
 export class DataFactory {
@@ -12,6 +13,14 @@ export class DataFactory {
 
   static apiKeyName(): string {
     return `test-key-${DataFactory.unique()}`;
+  }
+
+  static chatCompletion(overrides: Partial<ChatCompletionPayload> = {}): ChatCompletionPayload {
+    return {
+      model: 'fb-small',
+      messages: [{ role: 'user', content: 'What is the capital of France?' }],
+      ...overrides,
+    };
   }
 
   private static unique(): string {
