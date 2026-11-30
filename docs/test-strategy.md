@@ -16,12 +16,61 @@
 
 ## 3. Test levels
 
-<!-- Unit, component (per service, real containers), contract (seams between services),
-     journey / end-to-end. What each level covers and who owns it. -->
-
-| Level | What it covers | Where it runs | Owner |
+| Level | What it proves | How | How many |
 |---|---|---|---|
-| | | | |
+| Component | Each service does its own job correctly | Call one service directly: HTTP, or the RabbitMQ queue for billing-service. Real Redis, Postgres and RabbitMQ | Most tests |
+| Integration | One connection between two services behaves correctly, especially when something fails | Short tests through the running stack, one interaction each (`tests/tests/integration`) | About 10 |
+| E2E | The whole product works for a customer | Customer journeys through the running stack (`tests/tests/e2e`) | 1–2 |
+
+Component tests already run against the real Redis, Postgres and RabbitMQ in Docker, so a service talking to its own storage needs no separate level.
+
+### Component: which services
+
+Each service is called directly, and the tests check both the response and the data it leaves behind (Postgres rows, Redis keys, queue messages).
+
+| Service | Entry point for tests | What to check | Requirements |
+|---|---|---|---|
+| admin-api | HTTP `/admin/*` with `X-Admin-Token`; `/v1/usage*` with a customer key | Create and get orgs (default limit, 409 on duplicate name, 404); create keys (format, shown once, only the hash stored); list keys (no secret); idempotent key creation; revoke (keeps first time, deletes the Redis copy); usage paging, time filters and own-org only; daily summary; 401 without the admin token | R1.1–R1.7, R6.1–R6.4, R7.2 |
+| billing-service | Publish events to RabbitMQ exchange `usage`, key `usage.recorded` | One record per event; cost formula and rounding; daily total per UTC day; duplicate `event_id` recorded once; broken JSON, bad schema and unknown model go to `usage.dead` without blocking others; retries; `/stats` counters | R5.1–R5.5, R5.10 |
+| gateway | HTTP with `Bearer` API key or token | Authentication (missing, malformed, unknown key); request validation (400); unknown model (404); answer format and token counts; streaming events and `[DONE]`; rate limit (429, `Retry-After`, headers; models and usage don't count); `x-request-id`; OpenAI error format; one usage event published per answer | R2.1–R2.2, R3.1–R3.9, R4.1–R4.5 |
+| auth-service | HTTP form posts to `/oauth/*` | Token for valid credentials (form and Basic); wrong secret (401 `invalid_client`); scope subset and `invalid_scope`; token claims and 5-minute expiry; revoke always 200 and writes the Redis entry; introspection (active, inactive); JWKS | R2.3–R2.9 |
+| inference-engine | HTTP `POST /generate` (internal) | Fake mode: exact word and token counts, `!long`, `finish_reason`, streamed lines; `FAIL_RATE` and `HANG_RATE`; 404 for unknown model. Ollama mode: `/ready` reports it; answers have counts | R3.9 |
+
+### Integration: which connections
+
+Only behaviour that exists because two services interact, and that the happy-path journey doesn't reach. Single-service details (validation, idempotency, the cost formula) stay in component tests.
+
+| Connection | Test | Requirement |
+|---|---|---|
+| admin-api → gateway (via Redis) | A revoked key is refused on the very next question | R7.1 |
+| admin-api → gateway | Revoking one key leaves the org's other keys working | R7.3 |
+| auth-service → gateway | A token works; a revoked token gets 401; a read-only token gets 403 when asking | R2.8, R2.10 |
+| gateway → billing-service | A failed question (502, 504) is not billed | R5.6, R8.4 |
+| gateway → billing-service | A rejected question (429) is not billed | R4.4 |
+| gateway → billing-service | A streamed answer is billed once, after the stream ends | R5.1, R5.8 |
+| gateway → billing-service | With billing stopped, questions still work; all usage appears once it restarts | R5.9 |
+| gateway → inference-engine | Model error gives 502; no answer within 10 s gives 504 | R8.1, R8.2 |
+
+The last two rows need a differently configured stack (billing container stopped; `FAIL_RATE` / `HANG_RATE` set), so they run separately, not on every push.
+
+### Contract tests: not now
+
+Contract tests (e.g. Pact) pay off when services are built and released separately and can't be run together before a release. Here everything is in one repo, released together, and the full stack runs locally; a broken usage event already fails the E2E journey (usage never appears). We would add them if:
+
+- a service moves to another team or repo with its own releases. First candidate: the usage event (gateway → billing-service), because a break there causes no error, only wrong invoices;
+- external clients depend on the API format (the OpenAI-compatible responses);
+- running the full stack in CI becomes too slow.
+
+### Build order
+
+1. Component: admin-api
+2. Component: billing-service, through the queue
+3. Integration: gateway → billing-service
+4. Component: gateway
+5. Integration: admin-api → gateway (key revocation)
+6. Component: auth-service, then integration: auth-service → gateway
+7. Integration: gateway → inference-engine (failure settings)
+8. E2E: the customer journey (done), then key cancellation
 
 ## 4. Approach per flow
 
