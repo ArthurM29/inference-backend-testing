@@ -171,7 +171,7 @@ app.post('/v1/chat/completions', async (req, reply) => {
   let first = true;
   const flush = (finish: string | null) => {
     if (pending === null) return;
-    chunk(first ? { role: 'assistant', content: pending + ' ' } : { content: pending + ' ' }, finish);
+    chunk(first ? { role: 'assistant', content: pending } : { content: pending }, finish);
     first = false;
     pending = null;
   };

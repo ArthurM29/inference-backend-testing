@@ -82,6 +82,10 @@ services:
       TOKEN_MS: ${TOKEN_MS:-20}
       FAIL_RATE: ${FAIL_RATE:-0}
       HANG_RATE: ${HANG_RATE:-0}
+      ENGINE_MODE: ${ENGINE_MODE:-fake}          # fake | ollama
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:0.5b}
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["8082:8082"]
     healthcheck: *hc
 

@@ -1,8 +1,13 @@
 // Fake deterministic "LLM". Internal API, no auth.
 import { z } from 'zod';
-import { createServer, start, envInt, words, countPromptTokens, ApiError } from '@lab/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { createServer, start, env, envInt, words, countPromptTokens, ApiError } from '@lab/common';
+import { ollamaComplete, ollamaHealthy, ollamaStream } from './ollama.js';
 
 const PORT = envInt('PORT', 8082);
+// fake: deterministic word echo (exact token counts, for platform tests). ollama: a real local model.
+const ENGINE_MODE = env('ENGINE_MODE', 'fake');
+if (ENGINE_MODE !== 'fake' && ENGINE_MODE !== 'ollama') throw new Error(`ENGINE_MODE must be fake or ollama, got ${ENGINE_MODE}`);
 const TTFT_MS = envInt('TTFT_MS', 150);
 const TOKEN_MS = envInt('TOKEN_MS', 20);
 const FAIL_RATE = envInt('FAIL_RATE', 0);
@@ -49,6 +54,8 @@ app.post('/generate', async (req, reply) => {
     throw new ApiError(500, 'api_error', 'Injected model failure', 'injected_failure');
   }
 
+  if (ENGINE_MODE === 'ollama') return generateWithOllama(body, req, reply);
+
   const out = complete(body.messages, body.max_tokens);
   req.log.info({ model: body.model, prompt_tokens: out.prompt_tokens, completion_tokens: out.completion_tokens, stream: body.stream }, 'generate');
 
@@ -70,7 +77,7 @@ app.post('/generate', async (req, reply) => {
   await sleep(TTFT_MS);
   for (let i = 0; i < out.tokens.length && !aborted; i++) {
     if (i > 0) await sleep(TOKEN_MS);
-    res.write(JSON.stringify({ token: out.tokens[i] }) + '\n');
+    res.write(JSON.stringify({ token: out.tokens[i] + ' ' }) + '\n'); // tokens carry their own spacing
   }
   if (aborted) {
     req.log.info('client disconnected during stream');
@@ -79,6 +86,41 @@ app.post('/generate', async (req, reply) => {
   res.end(JSON.stringify({ done: true, prompt_tokens: out.prompt_tokens, completion_tokens: out.completion_tokens, finish_reason: out.finish_reason }) + '\n');
 });
 
-app.get('/ready', async () => ({ status: 'ready', checks: {} }));
+const upstream = (err: unknown) =>
+  new ApiError(502, 'api_error', `Model backend failed: ${(err as Error).message}`, 'upstream_error');
+
+async function generateWithOllama(body: z.infer<typeof GenerateBody>, req: FastifyRequest, reply: FastifyReply) {
+  if (!body.stream) {
+    const out = await ollamaComplete(body.messages, body.max_tokens).catch((err) => { throw upstream(err); });
+    req.log.info({ model: body.model, prompt_tokens: out.prompt_tokens, completion_tokens: out.completion_tokens, stream: false }, 'generate');
+    return out;
+  }
+
+  const lines = ollamaStream(body.messages, body.max_tokens);
+  const first = await lines.next().catch((err) => { throw upstream(err); });
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'x-request-id': req.id });
+  try {
+    if (!first.done) res.write(JSON.stringify(first.value) + '\n');
+    for await (const line of lines) {
+      if (res.destroyed) break;
+      res.write(JSON.stringify(line) + '\n');
+    }
+  } catch (err) {
+    req.log.error({ err: (err as Error).message }, 'ollama stream failed');
+  }
+  res.end();
+}
+
+app.get('/ready', async (_req, reply) => {
+  if (ENGINE_MODE === 'fake') return { status: 'ready', checks: { engine: 'fake' } };
+  try {
+    await ollamaHealthy();
+    return { status: 'ready', checks: { engine: 'ollama', ollama: 'ok' } };
+  } catch (err) {
+    return reply.code(503).send({ status: 'not_ready', checks: { engine: 'ollama', ollama: (err as Error).message } });
+  }
+});
 
 await start(app, PORT);
