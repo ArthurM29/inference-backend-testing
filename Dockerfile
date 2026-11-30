@@ -1,5 +1,5 @@
 # One image definition for every service. Build with --build-arg SERVICE=<name>
-# (gateway | auth-service | inference-engine | metering-consumer | admin-api | migrate).
+# (gateway | auth-service | inference-engine | billing-service | admin-api | migrate).
 
 FROM node:22-alpine AS deps
 WORKDIR /app
@@ -8,7 +8,7 @@ COPY packages/common/package.json packages/common/
 COPY services/gateway/package.json services/gateway/
 COPY services/auth-service/package.json services/auth-service/
 COPY services/inference-engine/package.json services/inference-engine/
-COPY services/metering-consumer/package.json services/metering-consumer/
+COPY services/billing-service/package.json services/billing-service/
 COPY services/admin-api/package.json services/admin-api/
 RUN npm ci --no-audit --no-fund
 

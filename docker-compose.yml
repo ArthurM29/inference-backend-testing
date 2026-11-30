@@ -96,10 +96,10 @@ services:
     ports: ["8080:8080"]
     healthcheck: *hc
 
-  metering-consumer:
+  billing-service:
     <<: *app
-    image: mini-inference/metering-consumer:dev
-    build: { context: ., args: { SERVICE: metering-consumer } }
+    image: mini-inference/billing-service:dev
+    build: { context: ., args: { SERVICE: billing-service } }
     environment:
       <<: *app-env
       PORT: "8083"

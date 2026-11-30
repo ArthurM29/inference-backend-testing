@@ -4,6 +4,8 @@ A small copy of a GPU cloud's Managed Inference product: an OpenAI-compatible AP
 
 ## Architecture
 
+New here? Start with [How the system works](docs/how-it-works.md), a plain-language tour.
+
 ![Mini Inference Lab architecture](docs/architecture.svg)
 
 One request, end to end:
@@ -12,13 +14,13 @@ One request, end to end:
 2. The gateway authenticates. API keys are looked up in Redis (`apikey:{sha256}`, 60 s TTL), then Postgres on a miss. JWTs are checked against auth-service's JWKS and the Redis deny-list `revoked:jti:{jti}`.
 3. The gateway checks scope, validates the body, applies the per-org rate limit (Redis `ratelimit:{org}:{minute}`) and calls inference-engine.
 4. After a successful response (for streams, after the stream ends), the gateway publishes a usage event to exchange `usage` with routing key `usage.recorded`.
-5. metering-consumer writes `usage_records` and updates `daily_usage` in one transaction. The unique `event_id` makes a redelivered event a no-op.
+5. billing-service writes `usage_records` and updates `daily_usage` in one transaction. The unique `event_id` makes a redelivered event a no-op.
 6. Orgs read their own usage from admin-api: `/v1/usage` and `/v1/usage/summary`.
 
 | Path | What's there |
 |---|---|
 | `packages/common` | config, logger, pg/redis/rabbit helpers, shared auth, tokenizer, cost formula, error shape |
-| `services/*` | gateway, auth-service, inference-engine, metering-consumer, admin-api |
+| `services/*` | gateway, auth-service, inference-engine, billing-service, admin-api |
 | `db/` | SQL migrations, seed data, `migrate.ts` |
 | `docs/openapi.json` | API description, also served at `GET http://localhost:8080/openapi.json` |
 | `k8s/`, `kind/` | Kubernetes manifests (kustomize) and the kind cluster config |
@@ -60,7 +62,7 @@ The gateway runs 2 replicas in Kubernetes. `kind-smoke` uses ports 18080, 18081 
 | gateway | http://localhost:8080 |
 | auth-service | http://localhost:8081 |
 | inference-engine | http://localhost:8082 (internal API, no auth) |
-| metering-consumer | http://localhost:8083 (`/health`, `/ready`, `/stats`) |
+| billing-service | http://localhost:8083 (`/health`, `/ready`, `/stats`) |
 | admin-api | http://localhost:8084 |
 | Postgres | `localhost:5433`, user/pass/db `lab`/`lab`/`inference` |
 | Redis | `localhost:6379` |
@@ -95,7 +97,7 @@ The gateway runs 2 replicas in Kubernetes. `kind-smoke` uses ports 18080, 18081 
 | `TTFT_MS` / `TOKEN_MS` | inference-engine | 150 / 20 | latency before the first token / per token |
 | `FAIL_RATE` / `HANG_RATE` | inference-engine | 0 / 0 | share of requests that return 500 / never answer |
 | `MODEL_TIMEOUT_MS` | gateway | 10000 | model timeout → 504 |
-| `CONSUMER_DELAY_MS` | metering-consumer | 0 | sleep before each message (eventual consistency) |
+| `CONSUMER_DELAY_MS` | billing-service | 0 | sleep before each message (eventual consistency) |
 | `TOKEN_TTL_SECONDS` | auth-service | 300 | access token lifetime |
 
 ## How to inspect
@@ -104,7 +106,7 @@ Logs (JSON, one line per event, with `request_id`):
 
 ```sh
 docker compose logs -f gateway
-docker compose logs gateway metering-consumer | grep <request_id>
+docker compose logs gateway billing-service | grep <request_id>
 kubectl -n mini-inference logs -l app=gateway -f --prefix
 ```
 

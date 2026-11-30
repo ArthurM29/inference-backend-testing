@@ -9,7 +9,7 @@
 <text class="s" x="630" y="294" text-anchor="middle">exchange usage</text>
 <rect class="pill" x="558" y="304" width="144" height="26" rx="13"/><text class="s" x="630" y="321" text-anchor="middle">usage.events</text>
 <rect class="pill dlq" x="558" y="340" width="144" height="26" rx="13"/><text class="s" x="630" y="357" text-anchor="middle">usage.dead (DLQ)</text>
-<rect class="box" x="820" y="287" width="180" height="56" rx="10"/><text class="t" x="910.0" y="311.0" text-anchor="middle">metering-consumer</text><text class="s" x="910.0" y="329.0" text-anchor="middle">:8083 · /stats</text>
+<rect class="box" x="820" y="287" width="180" height="56" rx="10"/><text class="t" x="910.0" y="311.0" text-anchor="middle">billing-service</text><text class="s" x="910.0" y="329.0" text-anchor="middle">:8083 · /stats</text>
 <rect class="box" x="240" y="420" width="170" height="60" rx="10"/><text class="t" x="325.0" y="446.0" text-anchor="middle">admin-api</text><text class="s" x="325.0" y="464.0" text-anchor="middle">:8084</text>
 <rect class="box" x="240" y="540" width="760" height="60" rx="10"/><text class="t" x="620.0" y="566.0" text-anchor="middle">Postgres</text><text class="s" x="620.0" y="584.0" text-anchor="middle">orgs · api_keys · oauth_clients · models · usage_records · daily_usage</text>
 <path class="edge" d="M140 140 H234" marker-end="url(#ah)"/>

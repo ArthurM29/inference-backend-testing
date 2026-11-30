@@ -1,4 +1,4 @@
-SERVICES := gateway auth-service inference-engine metering-consumer admin-api migrate
+SERVICES := gateway auth-service inference-engine billing-service admin-api migrate
 CLUSTER  := mini-inference
 NS       := mini-inference
 # kind-smoke port-forwards to these local ports so it doesn't clash with Compose.

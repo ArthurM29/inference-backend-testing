@@ -29,12 +29,12 @@ The learner will later **explore it, write a test strategy for it, and build the
                     │   │   │ HTTP           │ auth-service │ :8081
          cache/rate │   │   └──────────────▶ │ (OAuth2 CC)  │
          limit      │   │                    └──────────────┘
-              ┌─────▼┐  │ HTTP  ┌──────────────┐
+              ┌─────▼┐  │ HTTP  ┌──────────────────┐
               │Redis │  └──────▶│ inference-engine │ :8082 (fake LLM)
-              └──────┘          └──────────────┘
+              └──────┘          └──────────────────┘
                     │ publish usage event
               ┌─────▼──────────┐   consume   ┌───────────────────┐
-              │   RabbitMQ     │────────────▶│ metering-consumer │ :8083 (health only)
+              │   RabbitMQ     │────────────▶│ billing-service   │ :8083 (health only)
               │ exchange usage │             └─────────┬─────────┘
               └────────────────┘                       │ write
    admin / org ┌──────────────┐                 ┌──────▼─────┐
@@ -50,7 +50,7 @@ Services (each its own workspace under `services/`):
 | `gateway` | 8080 | OpenAI-compatible inference API, auth, rate limiting, publishes usage events |
 | `auth-service` | 8081 | OAuth2 client-credentials token issuer, JWKS, revocation, introspection |
 | `inference-engine` | 8082 | Fake deterministic "LLM" with configurable latency and failures |
-| `metering-consumer` | 8083 | Consumes usage events → usage records + daily billing aggregates |
+| `billing-service` | 8083 | Consumes usage events → usage records + daily billing aggregates |
 | `admin-api` | 8084 | Admin endpoints (orgs, API keys) + org-facing usage endpoints |
 
 Infrastructure: **Postgres 16**, **Redis 7**, **RabbitMQ 3.13 with management plugin**.
@@ -243,7 +243,7 @@ Deterministic fake model:
 
 ---
 
-## 6. metering-consumer (:8083)
+## 6. billing-service (:8083)
 
 - On startup assert topology:
   - exchange `usage` (topic, durable)
@@ -289,7 +289,7 @@ Deterministic fake model:
 - `postgres:16`, `redis:7`, `rabbitmq:3.13-management` — with healthchecks.
 - `migrate` one-shot service: runs migrations + seed, then exits. App services `depends_on` it with `condition: service_completed_successfully`.
 - One `Dockerfile` (multi-stage, `node:22-alpine`) with build arg `SERVICE` to build any service image.
-- Exposed host ports: gateway 8080, auth 8081, inference-engine 8082, metering 8083, admin 8084, postgres **5433**→5432, redis 6379, rabbit 5672 + UI **15672** (user/pass `lab`/`lab`).
+- Exposed host ports: gateway 8080, auth 8081, inference-engine 8082, billing-service 8083, admin 8084, postgres **5433**→5432, redis 6379, rabbit 5672 + UI **15672** (user/pass `lab`/`lab`).
 - Postgres user/pass/db: `lab`/`lab`/`inference`.
 
 ### Makefile targets

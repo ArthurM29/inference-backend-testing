@@ -127,17 +127,17 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: metering-consumer, labels: { app: metering-consumer } }
+metadata: { name: billing-service, labels: { app: billing-service } }
 spec:
   replicas: 1
-  selector: { matchLabels: { app: metering-consumer } }
+  selector: { matchLabels: { app: billing-service } }
   template:
-    metadata: { labels: { app: metering-consumer } }
+    metadata: { labels: { app: billing-service } }
     spec:
       terminationGracePeriodSeconds: 20
       containers:
-        - name: metering-consumer
-          image: mini-inference/metering-consumer:dev
+        - name: billing-service
+          image: mini-inference/billing-service:dev
           imagePullPolicy: IfNotPresent
           ports: [{ containerPort: 8083 }]
           env:
@@ -156,9 +156,9 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: metering-consumer }
+metadata: { name: billing-service }
 spec:
-  selector: { app: metering-consumer }
+  selector: { app: billing-service }
   ports: [{ port: 8083, targetPort: 8083 }]
 ---
 apiVersion: apps/v1

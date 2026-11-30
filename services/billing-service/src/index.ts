@@ -31,7 +31,7 @@ const stats = { processed: 0, duplicates_skipped: 0, dead_lettered: 0, retries: 
 const attempts = new Map<string, number>();
 
 const pool = createPool();
-const app = createServer('metering-consumer');
+const app = createServer('billing-service');
 const log = app.log;
 
 let conn: RabbitConnection | null = null;
