@@ -10,7 +10,7 @@ One request, end to end:
 
 1. The client calls `POST /v1/chat/completions` on the gateway with an API key or an OAuth JWT.
 2. The gateway authenticates. API keys are looked up in Redis (`apikey:{sha256}`, 60 s TTL), then Postgres on a miss. JWTs are checked against auth-service's JWKS and the Redis deny-list `revoked:jti:{jti}`.
-3. The gateway checks scope, validates the body, applies the per-org rate limit (Redis `ratelimit:{org}:{minute}`) and calls model-worker.
+3. The gateway checks scope, validates the body, applies the per-org rate limit (Redis `ratelimit:{org}:{minute}`) and calls inference-engine.
 4. After a successful response (for streams, after the stream ends), the gateway publishes a usage event to exchange `usage` with routing key `usage.recorded`.
 5. metering-consumer writes `usage_records` and updates `daily_usage` in one transaction. The unique `event_id` makes a redelivered event a no-op.
 6. Orgs read their own usage from admin-api: `/v1/usage` and `/v1/usage/summary`.
@@ -18,7 +18,7 @@ One request, end to end:
 | Path | What's there |
 |---|---|
 | `packages/common` | config, logger, pg/redis/rabbit helpers, shared auth, tokenizer, cost formula, error shape |
-| `services/*` | gateway, auth-service, model-worker, metering-consumer, admin-api |
+| `services/*` | gateway, auth-service, inference-engine, metering-consumer, admin-api |
 | `db/` | SQL migrations, seed data, `migrate.ts` |
 | `docs/openapi.json` | API description, also served at `GET http://localhost:8080/openapi.json` |
 | `k8s/`, `kind/` | Kubernetes manifests (kustomize) and the kind cluster config |
@@ -59,7 +59,7 @@ The gateway runs 2 replicas in Kubernetes. `kind-smoke` uses ports 18080, 18081 
 |---|---|
 | gateway | http://localhost:8080 |
 | auth-service | http://localhost:8081 |
-| model-worker | http://localhost:8082 (internal API, no auth) |
+| inference-engine | http://localhost:8082 (internal API, no auth) |
 | metering-consumer | http://localhost:8083 (`/health`, `/ready`, `/stats`) |
 | admin-api | http://localhost:8084 |
 | Postgres | `localhost:5433`, user/pass/db `lab`/`lab`/`inference` |
@@ -92,8 +92,8 @@ The gateway runs 2 replicas in Kubernetes. `kind-smoke` uses ports 18080, 18081 
 
 | Var | Service | Default | Effect |
 |---|---|---|---|
-| `TTFT_MS` / `TOKEN_MS` | model-worker | 150 / 20 | latency before the first token / per token |
-| `FAIL_RATE` / `HANG_RATE` | model-worker | 0 / 0 | share of requests that return 500 / never answer |
+| `TTFT_MS` / `TOKEN_MS` | inference-engine | 150 / 20 | latency before the first token / per token |
+| `FAIL_RATE` / `HANG_RATE` | inference-engine | 0 / 0 | share of requests that return 500 / never answer |
 | `MODEL_TIMEOUT_MS` | gateway | 10000 | model timeout → 504 |
 | `CONSUMER_DELAY_MS` | metering-consumer | 0 | sleep before each message (eventual consistency) |
 | `TOKEN_TTL_SECONDS` | auth-service | 300 | access token lifetime |

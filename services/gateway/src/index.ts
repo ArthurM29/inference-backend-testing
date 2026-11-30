@@ -90,7 +90,7 @@ app.get('/v1/models', async (req) => {
 app.get('/openapi.json', async () => openapi);
 
 app.get('/ready', async (_req, reply) => {
-  const r = await readiness({ redis: () => redis.ping(), rabbitmq: publisher.ready, model_worker: workerHealthy });
+  const r = await readiness({ redis: () => redis.ping(), rabbitmq: publisher.ready, inference_engine: workerHealthy });
   return reply.code(r.ok ? 200 : 503).send(r.body);
 });
 

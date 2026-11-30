@@ -6,7 +6,7 @@ x-app-env: &app-env
   RABBIT_URL: amqp://lab:lab@rabbitmq:5672
   AUTH_URL: http://auth-service:8081
   ISSUER: http://auth-service:8081
-  MODEL_WORKER_URL: http://model-worker:8082
+  INFERENCE_ENGINE_URL: http://inference-engine:8082
   ADMIN_TOKEN: ${ADMIN_TOKEN:-admin-lab-token}
 
 x-app: &app
@@ -72,10 +72,10 @@ services:
     ports: ["8081:8081"]
     healthcheck: *hc
 
-  model-worker:
+  inference-engine:
     restart: unless-stopped
-    image: mini-inference/model-worker:dev
-    build: { context: ., args: { SERVICE: model-worker } }
+    image: mini-inference/inference-engine:dev
+    build: { context: ., args: { SERVICE: inference-engine } }
     environment:
       PORT: "8082"
       TTFT_MS: ${TTFT_MS:-150}

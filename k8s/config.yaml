@@ -6,7 +6,7 @@ data:
   REDIS_URL: redis://redis:6379
   AUTH_URL: http://auth-service:8081
   ISSUER: http://auth-service:8081
-  MODEL_WORKER_URL: http://model-worker:8082
+  INFERENCE_ENGINE_URL: http://inference-engine:8082
   TOKEN_TTL_SECONDS: "300"
   APIKEY_CACHE_TTL_SECONDS: "60"
   MODEL_TIMEOUT_MS: "10000"

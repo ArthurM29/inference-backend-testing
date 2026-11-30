@@ -1,7 +1,7 @@
-// HTTP client for model-worker.
+// HTTP client for inference-engine.
 import { ApiError, env } from '@lab/common';
 
-const WORKER_URL = env('MODEL_WORKER_URL', 'http://localhost:8082');
+const WORKER_URL = env('INFERENCE_ENGINE_URL', 'http://localhost:8082');
 
 export type GenerateInput = { model: string; messages: { role: string; content: string }[]; max_tokens: number; stream: boolean };
 export type GenerateResult = { content: string; prompt_tokens: number; completion_tokens: number; finish_reason: 'stop' | 'length' };

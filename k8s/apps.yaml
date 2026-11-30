@@ -43,17 +43,17 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: model-worker, labels: { app: model-worker } }
+metadata: { name: inference-engine, labels: { app: inference-engine } }
 spec:
   replicas: 1
-  selector: { matchLabels: { app: model-worker } }
+  selector: { matchLabels: { app: inference-engine } }
   template:
-    metadata: { labels: { app: model-worker } }
+    metadata: { labels: { app: inference-engine } }
     spec:
       terminationGracePeriodSeconds: 20
       containers:
-        - name: model-worker
-          image: mini-inference/model-worker:dev
+        - name: inference-engine
+          image: mini-inference/inference-engine:dev
           imagePullPolicy: IfNotPresent
           ports: [{ containerPort: 8082 }]
           env:
@@ -74,9 +74,9 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: model-worker }
+metadata: { name: inference-engine }
 spec:
-  selector: { app: model-worker }
+  selector: { app: inference-engine }
   ports: [{ port: 8082, targetPort: 8082 }]
 ---
 apiVersion: apps/v1
@@ -102,8 +102,8 @@ spec:
               valueFrom: { configMapKeyRef: { name: lab-config, key: AUTH_URL } }
             - name: ISSUER
               valueFrom: { configMapKeyRef: { name: lab-config, key: ISSUER } }
-            - name: MODEL_WORKER_URL
-              valueFrom: { configMapKeyRef: { name: lab-config, key: MODEL_WORKER_URL } }
+            - name: INFERENCE_ENGINE_URL
+              valueFrom: { configMapKeyRef: { name: lab-config, key: INFERENCE_ENGINE_URL } }
             - name: APIKEY_CACHE_TTL_SECONDS
               valueFrom: { configMapKeyRef: { name: lab-config, key: APIKEY_CACHE_TTL_SECONDS } }
             - name: MODEL_TIMEOUT_MS

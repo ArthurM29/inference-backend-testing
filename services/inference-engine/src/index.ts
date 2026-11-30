@@ -33,7 +33,7 @@ export function complete(messages: { role: string; content: string }[], maxToken
   return { tokens, prompt_tokens: countPromptTokens(messages), completion_tokens: count, finish_reason };
 }
 
-const app = createServer('model-worker');
+const app = createServer('inference-engine');
 
 app.post('/generate', async (req, reply) => {
   const body = GenerateBody.parse(req.body);

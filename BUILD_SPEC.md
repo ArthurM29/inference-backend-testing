@@ -30,7 +30,7 @@ The learner will later **explore it, write a test strategy for it, and build the
          cache/rate │   │   └──────────────▶ │ (OAuth2 CC)  │
          limit      │   │                    └──────────────┘
               ┌─────▼┐  │ HTTP  ┌──────────────┐
-              │Redis │  └──────▶│ model-worker │ :8082 (fake LLM)
+              │Redis │  └──────▶│ inference-engine │ :8082 (fake LLM)
               └──────┘          └──────────────┘
                     │ publish usage event
               ┌─────▼──────────┐   consume   ┌───────────────────┐
@@ -49,7 +49,7 @@ Services (each its own workspace under `services/`):
 |---|---|---|
 | `gateway` | 8080 | OpenAI-compatible inference API, auth, rate limiting, publishes usage events |
 | `auth-service` | 8081 | OAuth2 client-credentials token issuer, JWKS, revocation, introspection |
-| `model-worker` | 8082 | Fake deterministic "LLM" with configurable latency and failures |
+| `inference-engine` | 8082 | Fake deterministic "LLM" with configurable latency and failures |
 | `metering-consumer` | 8083 | Consumes usage events → usage records + daily billing aggregates |
 | `admin-api` | 8084 | Admin endpoints (orgs, API keys) + org-facing usage endpoints |
 
@@ -193,7 +193,7 @@ OAuth errors use the RFC 6749 shape: `{error:"invalid_client"|"invalid_request"|
 | `GET /v1/models` | OpenAI list format: `{object:"list", data:[{id, object:"model", owned_by:"firebird-lab"}]}` |
 | `POST /v1/chat/completions` | see below |
 | `GET /openapi.json` | serves `docs/openapi.yaml` converted to JSON (read the YAML file at startup with a tiny YAML-free approach: keep the source as `docs/openapi.json` instead if simpler — but the spec must exist and be accurate) |
-| `GET /health`, `GET /ready` | ready checks redis, rabbit, model-worker |
+| `GET /health`, `GET /ready` | ready checks redis, rabbit, inference-engine |
 
 ### `POST /v1/chat/completions`
 Request (validate with zod):
@@ -222,13 +222,13 @@ First chunk's delta also has `"role":"assistant"`. The last content chunk has `f
 - body: `{event_id (uuid), request_id, org_id, credential_type, credential_id, model, prompt_tokens, completion_tokens, total_tokens, stream, created_at (ISO, request start time)}`
 - If publishing fails, log an error with request_id (the request itself still succeeds).
 
-**Request ID**: accept `x-request-id` or generate a uuid; return it in the `x-request-id` response header; forward it to model-worker.
+**Request ID**: accept `x-request-id` or generate a uuid; return it in the `x-request-id` response header; forward it to inference-engine.
 
-**Errors**: OpenAI shape everywhere: `{"error":{"message","type","param","code"}}`. Model-worker failure → 502 `upstream_error`; model-worker timeout (env `MODEL_TIMEOUT_MS`, default 10000) → 504.
+**Errors**: OpenAI shape everywhere: `{"error":{"message","type","param","code"}}`. Inference-engine failure → 502 `upstream_error`; inference-engine timeout (env `MODEL_TIMEOUT_MS`, default 10000) → 504.
 
 ---
 
-## 5. model-worker (:8082)
+## 5. inference-engine (:8082)
 
 `POST /generate` `{model, messages, max_tokens, stream}` (internal API, no auth).
 
@@ -289,7 +289,7 @@ Deterministic fake model:
 - `postgres:16`, `redis:7`, `rabbitmq:3.13-management` — with healthchecks.
 - `migrate` one-shot service: runs migrations + seed, then exits. App services `depends_on` it with `condition: service_completed_successfully`.
 - One `Dockerfile` (multi-stage, `node:22-alpine`) with build arg `SERVICE` to build any service image.
-- Exposed host ports: gateway 8080, auth 8081, model-worker 8082, metering 8083, admin 8084, postgres **5433**→5432, redis 6379, rabbit 5672 + UI **15672** (user/pass `lab`/`lab`).
+- Exposed host ports: gateway 8080, auth 8081, inference-engine 8082, metering 8083, admin 8084, postgres **5433**→5432, redis 6379, rabbit 5672 + UI **15672** (user/pass `lab`/`lab`).
 - Postgres user/pass/db: `lab`/`lab`/`inference`.
 
 ### Makefile targets
