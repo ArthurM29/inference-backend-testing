@@ -36,5 +36,12 @@ describe('E2E-1: a new customer signs up, asks a question and is billed for it',
     });
 
     // 4. The daily summary shows that request and its cost.  (R5.4, R6.4)
+    const day = usage.requestedAt.slice(0, 10); // UTC day of the request
+    const summary = await billing.getDailySummary(customer, day);
+    expect(summary).toMatchObject({
+      day,
+      models: [{ model: usage.model, requests: 1, totalTokens: usage.totalTokens, costMicroUsd: usage.costMicroUsd }],
+      totalCostMicroUsd: usage.costMicroUsd,
+    });
   });
 });
