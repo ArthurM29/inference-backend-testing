@@ -44,6 +44,7 @@ API test framework for the mini inference lab (Vitest + axios, TypeScript ESM). 
     - `it` is `<expected result> when <condition> (<requirement ID>)`, in the present tense, without "should".
     - Use the verb that names the effect (`returns`, `rejects`, `records`, `bills`, `publishes`).
     - The requirement ID goes at the end, when there is one; technical tests have none.
+    - In files with about 6 or more tests, group them with one level of `describe` per concern (e.g. `authentication`, `model list`, `rate limit`), in the order the service checks them (authentication first). Never nest deeper. Setup stays at the top unless a group really needs its own. Small files stay flat.
 12. **Exact when the requirement is exact.** If a requirement names a fixed set, check for exactly that set, so unexpected values fail too.
 13. **Comparing lists from two systems.** Normalise both sides the same way in the test (e.g. sort both); never rely on each system's own ordering. If order is the requirement, test it separately.
 14. **Asynchronous results.** Poll with a timeout (`waitForUsage`), never fixed sleeps. Take dates from the data (the request's UTC day), not from "today".

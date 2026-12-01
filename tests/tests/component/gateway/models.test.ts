@@ -15,41 +15,80 @@ describe('gateway: GET /v1/models', () => {
     customer = await new AdminService().createCustomer();
   });
 
-  // Known bug: the gateway omits `created` on each model, which the OpenAI format requires.
-  // Remove `.fails` once the gateway returns it; Vitest reports this test as failing as soon as it passes.
-  it.fails('returns the models in the OpenAI list format (R3.1)', async () => {
-    const response = await new GatewayClient(customer.apiKey).listModels();
+  describe('authentication', () => {
+    it.each([
+      { condition: 'the Authorization header is missing', authorization: null },
+      { condition: 'the header uses Basic instead of Bearer', authorization: 'Basic abc' },
+      { condition: 'Bearer has no credential', authorization: 'Bearer' },
+      { condition: 'the API key is unknown', authorization: `Bearer ${DataFactory.unknownApiKey()}` },
+    ])('returns 401 in the OpenAI error format when $condition (R2.2, R3.8)', async ({ authorization }) => {
+      const response = await new GatewayClient(customer.apiKey).listModels({ headers: { Authorization: authorization } });
 
-    expect(response.status).toBe(200);
-    expectToMatchSchema(ModelListSchema, response.data);
+      expect(response.status).toBe(401);
+      expectToMatchSchema(ErrorResponseSchema, response.data);
+    });
   });
 
-  it('lists exactly the models in the catalog', async () => {
-    const idsInDb = await modelsInDb.listModelIds();
+  describe('model list', () => {
+    // Known bug: the gateway omits `created` on each model, which the OpenAI format requires.
+    // Remove `.fails` once the gateway returns it; Vitest reports this test as failing as soon as it passes.
+    it.fails('returns the models in the OpenAI list format (R3.1)', async () => {
+      const response = await new GatewayClient(customer.apiKey).listModels();
 
-    const response = await new GatewayClient(customer.apiKey).listModels();
-    const idsInApi = response.data.data.map((m) => m.id);
+      expect(response.status).toBe(200);
+      expectToMatchSchema(ModelListSchema, response.data);
+    });
 
-    expect(response.status).toBe(200);
-    expect(idsInApi.sort()).toEqual(idsInDb.sort()); // same set; order doesn't matter
+    it('lists exactly the models in the catalog', async () => {
+      const idsInDb = await modelsInDb.listModelIds();
+
+      const response = await new GatewayClient(customer.apiKey).listModels();
+      const idsInApi = response.data.data.map((m) => m.id);
+
+      expect(response.status).toBe(200);
+      expect(idsInApi.sort()).toEqual(idsInDb.sort()); // same set; order doesn't matter
+    });
+
+    it('lists exactly fb-small and fb-large (R3.1)', async () => {
+      const response = await new GatewayClient(customer.apiKey).listModels();
+
+      expect(response.status).toBe(200);
+      expect(response.data.data.map((m) => m.id).sort()).toEqual(['fb-large', 'fb-small']);
+    });
   });
 
-  it('lists exactly fb-small and fb-large (R3.1)', async () => {
-    const response = await new GatewayClient(customer.apiKey).listModels();
+  describe('request ID', () => {
+    it('returns the x-request-id the caller sends (R3.7)', async () => {
+      const sent = DataFactory.requestId();
 
-    expect(response.status).toBe(200);
-    expect(response.data.data.map((m) => m.id).sort()).toEqual(['fb-large', 'fb-small']);
+      const response = await new GatewayClient(customer.apiKey).listModels({ headers: { 'x-request-id': sent } });
+
+      expect(response.headers['x-request-id']).toBe(sent);
+    });
+
+    it('generates an x-request-id when the caller sends none (R3.7)', async () => {
+      const response = await new GatewayClient(customer.apiKey).listModels();
+
+      expect(response.headers['x-request-id']).toBeTruthy();
+    });
   });
 
-  it.each([
-    { condition: 'the Authorization header is missing', authorization: null },
-    { condition: 'the header uses Basic instead of Bearer', authorization: 'Basic abc' },
-    { condition: 'Bearer has no credential', authorization: 'Bearer' },
-    { condition: 'the API key is unknown', authorization: `Bearer ${DataFactory.unknownApiKey()}` },
-  ])('returns 401 in the OpenAI error format when $condition (R2.2, R3.8)', async ({ authorization }) => {
-    const response = await new GatewayClient(customer.apiKey).listModels({ headers: { Authorization: authorization } });
+  describe('rate limit', () => {
+    it('does not count model listings towards the rate limit (R4.5)', async () => {
+      const limited = await new AdminService().createCustomer({ requestsPerMinute: 2 });
+      const gateway = new GatewayClient(limited.apiKey);
 
-    expect(response.status).toBe(401);
-    expectToMatchSchema(ErrorResponseSchema, response.data);
+      for (let i = 0; i < 5; i++) {
+        expect((await gateway.listModels()).status).toBe(200);
+      }
+
+      // If the listings had counted, the limit of 2 would be used up and these would get 429.
+      const question = DataFactory.chatCompletion({ max_tokens: 5 });
+      const first = await gateway.createChatCompletion(question);
+      const second = await gateway.createChatCompletion(question);
+
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect(first.headers['x-ratelimit-remaining']).toBe('1');
+    });
   });
 });

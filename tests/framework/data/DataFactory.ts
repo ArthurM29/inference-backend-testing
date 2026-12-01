@@ -20,6 +20,11 @@ export class DataFactory {
     return `sk-lab-${randomBytes(16).toString('hex')}`;
   }
 
+  // A unique value to send as x-request-id, recognisable as coming from a test.
+  static requestId(): string {
+    return `test-req-${randomUUID()}`;
+  }
+
   static chatCompletion(overrides: Partial<ChatCompletionPayload> = {}): ChatCompletionPayload {
     return {
       model: 'fb-small',
