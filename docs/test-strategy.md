@@ -122,7 +122,7 @@ Rules:
 - Leave out "when" for the plain case: `returns the models in the OpenAI list format (R3.1)`.
 - Use the verb that names what happens: `returns`, `rejects`, `records`, `bills`, `publishes`, `caches`. Use `returns` only for responses.
 - Put the expected status code in the name where it is the point: `(401)`, `(429)`.
-- End with the requirement ID, so tests can be traced and searched.
+- End with the requirement ID when there is one, so tests can be traced and searched. Technical tests (caching, headers, side effects) often have none.
 - Describe behaviour, not implementation: "lists exactly the models in the catalog", not "queries the models table".
 
 ## 8. Release gate
