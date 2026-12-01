@@ -131,11 +131,18 @@ Rules:
 
 ## 9. Traceability
 
-<!-- Requirement ID → test case. Fill in as tests are written. -->
+Traceability is generated from the tests, not kept by hand, so it can't go stale. The test name is the only source: by the naming standard (section 7) each test ends with the requirement IDs it covers, e.g. `(R2.2, R3.8)`.
 
-| Requirement | Test | Level |
-|---|---|---|
-| | | |
+**Planned (deferred):** a Claude Code skill that produces `docs/traceability.md` on request:
+
+1. Read every requirement ID and title from `docs/requirements.md`.
+2. Run the tests with Vitest's JSON reporter and collect each test's name and result.
+3. Match the IDs in test names to requirements.
+4. Write a table per requirement: its tests, their level, and status (passing, failing, known bug), plus requirements with no test yet and a summary (e.g. "14 of 51 covered, 1 with a known bug").
+
+A skill rather than a plain script, so it can also judge what a script can't: whether a test really covers its requirement, which gaps matter most, and which requirements are ambiguous.
+
+Uses: the list of uncovered requirements is the test backlog; the summary is input to the release gate (section 8).
 
 ## 10. Open questions and assumptions
 
