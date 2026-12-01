@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
+import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { ModelRepository } from '../../../framework/repositories/ModelRepository.js';
+import { ErrorResponseSchema } from '../../../framework/schemas/ErrorResponseSchema.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { ModelListSchema } from '../../../framework/schemas/ModelListSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
@@ -37,5 +39,17 @@ describe('gateway: GET /v1/models', () => {
 
     expect(response.status).toBe(200);
     expect(response.data.data.map((m) => m.id).sort()).toEqual(['fb-large', 'fb-small']);
+  });
+
+  it.each([
+    { condition: 'the Authorization header is missing', authorization: null },
+    { condition: 'the header uses Basic instead of Bearer', authorization: 'Basic abc' },
+    { condition: 'Bearer has no credential', authorization: 'Bearer' },
+    { condition: 'the API key is unknown', authorization: `Bearer ${DataFactory.unknownApiKey()}` },
+  ])('returns 401 in the OpenAI error format when $condition (R2.2, R3.8)', async ({ authorization }) => {
+    const response = await new GatewayClient(customer.apiKey).listModels({ headers: { Authorization: authorization } });
+
+    expect(response.status).toBe(401);
+    expectToMatchSchema(ErrorResponseSchema, response.data);
   });
 });

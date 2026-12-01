@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { CreateOrgPayload } from '../clients/AdminClient.js';
 import type { ChatCompletionPayload } from '../clients/GatewayClient.js';
 
@@ -13,6 +13,11 @@ export class DataFactory {
 
   static apiKeyName(): string {
     return `test-key-${DataFactory.unique()}`;
+  }
+
+  // Well-formed (sk-lab- + 32 hex) but never issued, so the gateway must reject it.
+  static unknownApiKey(): string {
+    return `sk-lab-${randomBytes(16).toString('hex')}`;
   }
 
   static chatCompletion(overrides: Partial<ChatCompletionPayload> = {}): ChatCompletionPayload {
