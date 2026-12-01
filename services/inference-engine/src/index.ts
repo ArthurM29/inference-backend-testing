@@ -91,12 +91,12 @@ const upstream = (err: unknown) =>
 
 async function generateWithOllama(body: z.infer<typeof GenerateBody>, req: FastifyRequest, reply: FastifyReply) {
   if (!body.stream) {
-    const out = await ollamaComplete(body.messages, body.max_tokens).catch((err) => { throw upstream(err); });
+    const out = await ollamaComplete(body.model, body.messages, body.max_tokens).catch((err) => { throw upstream(err); });
     req.log.info({ model: body.model, prompt_tokens: out.prompt_tokens, completion_tokens: out.completion_tokens, stream: false }, 'generate');
     return out;
   }
 
-  const lines = ollamaStream(body.messages, body.max_tokens);
+  const lines = ollamaStream(body.model, body.messages, body.max_tokens);
   const first = await lines.next().catch((err) => { throw upstream(err); });
   reply.hijack();
   const res = reply.raw;

@@ -1,9 +1,12 @@
 // Real model backend: a local Ollama server (https://ollama.com), used when ENGINE_MODE=ollama.
-// Both lab model names (fb-small, fb-large) map to one local model, OLLAMA_MODEL.
+// Each lab model name maps to a local Ollama model: fb-small to OLLAMA_MODEL_SMALL, fb-large to OLLAMA_MODEL_LARGE.
 import { env } from '@lab/common';
 
 const OLLAMA_URL = env('OLLAMA_URL', 'http://localhost:11434');
-const OLLAMA_MODEL = env('OLLAMA_MODEL', 'qwen2.5:0.5b');
+const OLLAMA_MODELS: Record<string, string> = {
+  'fb-small': env('OLLAMA_MODEL_SMALL', 'qwen2.5:0.5b'),
+  'fb-large': env('OLLAMA_MODEL_LARGE', 'qwen2.5:3b'),
+};
 
 type Message = { role: string; content: string };
 type FinishReason = 'stop' | 'length';
@@ -19,11 +22,11 @@ type ChatLine = {
 
 const finishReason = (line: ChatLine): FinishReason => (line.done_reason === 'length' ? 'length' : 'stop');
 
-function chat(messages: Message[], maxTokens: number, stream: boolean) {
+function chat(model: string, messages: Message[], maxTokens: number, stream: boolean) {
   return fetch(`${OLLAMA_URL}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model: OLLAMA_MODEL, messages, stream, options: { num_predict: maxTokens } }),
+    body: JSON.stringify({ model: OLLAMA_MODELS[model], messages, stream, options: { num_predict: maxTokens } }),
   });
 }
 
@@ -32,8 +35,8 @@ export async function ollamaHealthy(): Promise<void> {
   if (!res.ok) throw new Error(`ollama status ${res.status}`);
 }
 
-export async function ollamaComplete(messages: Message[], maxTokens: number) {
-  const res = await chat(messages, maxTokens, false);
+export async function ollamaComplete(model: string, messages: Message[], maxTokens: number) {
+  const res = await chat(model, messages, maxTokens, false);
   if (!res.ok) throw new Error(`ollama status ${res.status}: ${await res.text()}`);
   const body = (await res.json()) as ChatLine;
   return {
@@ -45,8 +48,8 @@ export async function ollamaComplete(messages: Message[], maxTokens: number) {
 }
 
 // Yields { token } for each piece of text, then a final { done, usage }.
-export async function* ollamaStream(messages: Message[], maxTokens: number) {
-  const res = await chat(messages, maxTokens, true);
+export async function* ollamaStream(model: string, messages: Message[], maxTokens: number) {
+  const res = await chat(model, messages, maxTokens, true);
   if (!res.ok || !res.body) throw new Error(`ollama status ${res.status}`);
 
   const decoder = new TextDecoder();
