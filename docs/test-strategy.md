@@ -105,6 +105,26 @@ Contract tests (e.g. Pact) pay off when services are built and released separate
 
 <!-- Tools, what runs on each push / nightly / after deploy, what blocks a merge. -->
 
+### Test naming
+
+`describe` names the subject: the service and endpoint, e.g. `gateway: GET /v1/models`. Each `it` states one behaviour in the present tense, without "should":
+
+```
+<expected result> when <condition> (<requirement ID>)
+```
+
+- `returns 401 when the API key is missing (R2.2)`
+- `does not bill the request when the model fails (R5.6)`
+- `records the event once when it is delivered twice (R5.5)`
+
+Rules:
+
+- Leave out "when" for the plain case: `returns the models in the OpenAI list format (R3.1)`.
+- Use the verb that names what happens: `returns`, `rejects`, `records`, `bills`, `publishes`, `caches`. Use `returns` only for responses.
+- Put the expected status code in the name where it is the point: `(401)`, `(429)`.
+- End with the requirement ID, so tests can be traced and searched.
+- Describe behaviour, not implementation: "lists exactly the models in the catalog", not "queries the models table".
+
 ## 8. Release gate
 
 <!-- Entry and exit criteria. -->
