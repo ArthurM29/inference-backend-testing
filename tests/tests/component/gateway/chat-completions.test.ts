@@ -51,12 +51,12 @@ describe('gateway: POST /v1/chat/completions', () => {
         question: DataFactory.chatCompletion({ messages: [{ role: 'bot', content: 'Hello' }] }),
       },
       { condition: "a message's content is empty", question: DataFactory.chatCompletion({ messages: [{ role: 'user', content: '' }] }) },
-      { condition: 'max_tokens is 0', question: DataFactory.chatCompletion({ max_tokens: 0 }) },
-      { condition: 'max_tokens is above the fb-small maximum (257)', question: DataFactory.chatCompletion({ model: 'fb-small', max_tokens: 257 }) },
-      { condition: 'max_tokens is above the fb-large maximum (513)', question: DataFactory.chatCompletion({ model: 'fb-large', max_tokens: 513 }) },
-      { condition: 'max_tokens is not a whole number', question: DataFactory.chatCompletion({ max_tokens: 1.5 }) },
-      { condition: 'temperature is above 2', question: DataFactory.chatCompletion({ temperature: 2.1 }) },
-      { condition: 'temperature is below 0', question: DataFactory.chatCompletion({ temperature: -0.1 }) },
+      { condition: 'max_tokens is 0, below the minimum', question: DataFactory.chatCompletion({ max_tokens: 0 }) },
+      { condition: 'max_tokens is 257, above the fb-small maximum', question: DataFactory.chatCompletion({ model: 'fb-small', max_tokens: 257 }) },
+      { condition: 'max_tokens is 513, above the fb-large maximum', question: DataFactory.chatCompletion({ model: 'fb-large', max_tokens: 513 }) },
+      { condition: 'max_tokens is 1.5, not a whole number', question: DataFactory.chatCompletion({ max_tokens: 1.5 }) },
+      { condition: 'temperature is 2.1, above the maximum', question: DataFactory.chatCompletion({ temperature: 2.1 }) },
+      { condition: 'temperature is -0.1, below the minimum', question: DataFactory.chatCompletion({ temperature: -0.1 }) },
     ])('returns 400 in the OpenAI error format when $condition (R3.2, R3.8)', async ({ question }) => {
       const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
 
@@ -65,11 +65,11 @@ describe('gateway: POST /v1/chat/completions', () => {
     });
 
     it.each([
-      { condition: 'max_tokens is 1', question: DataFactory.chatCompletion({ max_tokens: 1 }) },
-      { condition: 'max_tokens is the fb-small maximum (256)', question: DataFactory.chatCompletion({ model: 'fb-small', max_tokens: 256 }) },
-      { condition: 'max_tokens is the fb-large maximum (512)', question: DataFactory.chatCompletion({ model: 'fb-large', max_tokens: 512 }) },
-      { condition: 'temperature is 0', question: DataFactory.chatCompletion({ temperature: 0 }) },
-      { condition: 'temperature is 2', question: DataFactory.chatCompletion({ temperature: 2 }) },
+      { condition: 'max_tokens is 1, the minimum', question: DataFactory.chatCompletion({ max_tokens: 1 }) },
+      { condition: 'max_tokens is 256, the fb-small maximum', question: DataFactory.chatCompletion({ model: 'fb-small', max_tokens: 256 }) },
+      { condition: 'max_tokens is 512, the fb-large maximum', question: DataFactory.chatCompletion({ model: 'fb-large', max_tokens: 512 }) },
+      { condition: 'temperature is 0, the minimum', question: DataFactory.chatCompletion({ temperature: 0 }) },
+      { condition: 'temperature is 2, the maximum', question: DataFactory.chatCompletion({ temperature: 2 }) },
     ])('accepts the question when $condition (R3.2)', async ({ question }) => {
       const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
 
