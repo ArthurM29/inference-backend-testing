@@ -18,7 +18,7 @@ export interface AskOptions {
 }
 
 export class GatewayService {
-  async ask(customer: Customer, question: string, options: AskOptions = {}): Promise<Answer> {
+  async askQuestion(customer: Customer, question: string, options: AskOptions = {}): Promise<Answer> {
     const payload = DataFactory.chatCompletion({ messages: [{ role: 'user', content: question }] });
     if (options.model) payload.model = options.model;
 

@@ -20,6 +20,11 @@ API test framework for the mini inference lab (Vitest + axios, TypeScript ESM). 
    - Repositories: named database queries.
    - Data factory: valid, unique test data.
    - Schemas: the expected response formats.
+
+   Which layer to call:
+   - API checks (status codes, headers, response format, validation): the client, so nothing is hidden.
+   - Business scenarios (e2e journeys): services, so the test reads like the story.
+   - Setup and preparing steps in any test (creating a customer, asking a question a billing test needs): services.
 5. **Tests contain no API payloads, SQL or connection handling.** Payloads are built in services and the factory, SQL lives in repositories, and connections are opened and closed by the framework (`sharedDb()`, closed in `tests/framework/setup.ts`).
 6. **Clients**
    - Never throw on 4xx/5xx (`validateStatus: () => true`); the test asserts the status.

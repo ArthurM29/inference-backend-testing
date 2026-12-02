@@ -20,7 +20,7 @@ describe('E2E-1: a new customer signs up, asks a question and is billed for it',
 
     // 2. The customer asks one question with that key and
     //    gets an answer with token counts.                   (R3.4)
-    const answer = await gateway.ask(customer, 'What is the capital of France?');
+    const answer = await gateway.askQuestion(customer, 'What is the capital of France?');
     console.log(`answer: ${JSON.stringify(answer, null, 2)}`);
     expect(answer.text).not.toBe('');
 
