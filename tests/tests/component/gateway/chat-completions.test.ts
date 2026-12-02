@@ -125,4 +125,22 @@ describe('gateway: POST /v1/chat/completions', () => {
       expect(response.status).toBe(200);
     });
   });
+
+  describe('model', () => {
+    it('returns 404 model_not_found when the model does not exist (R3.3, R3.8)', async () => {
+      const question = DataFactory.chatCompletion({ model: 'fb-unknown' });
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+
+      expect(response.status).toBe(404);
+      expect(response.data).toEqual({
+        error: {
+          type: 'invalid_request_error',
+          code: 'model_not_found',
+          param: 'model',
+          message: "The model 'fb-unknown' does not exist",
+        },
+      });
+    });
+  });
 });
