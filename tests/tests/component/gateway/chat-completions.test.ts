@@ -161,5 +161,88 @@ describe('gateway: POST /v1/chat/completions', () => {
       expect(response.status).toBe(200);
       expect(response.data.model).toBe(model);
     });
+
+    it('counts total tokens as prompt plus completion (R3.4)', async () => {
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion());
+      const { prompt_tokens, completion_tokens, total_tokens } = response.data.usage;
+
+      expect(response.status).toBe(200);
+      expect(total_tokens).toBe(prompt_tokens + completion_tokens);
+    });
+
+    // The exact counts and texts below follow the lab model rules (R3.9) and need ENGINE_MODE=fake.
+
+    it('counts prompt tokens as all words plus 3 per message (R3.9)', async () => {
+      const conversation = DataFactory.chatCompletion({
+        messages: [
+          { role: 'system', content: 'You are a concise assistant.' }, // 5 words
+          { role: 'user', content: 'Pick a number' }, // 3 words
+          { role: 'assistant', content: 'Seventeen' }, // 1 word
+          { role: 'user', content: 'Double it please' }, // 3 words
+        ],
+      });
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(conversation);
+
+      expect(response.status).toBe(200);
+      expect(response.data.usage.prompt_tokens).toBe(12 + 4 * 3); // 12 words + 3 for each of the 4 messages
+    });
+
+    it('repeats the last user message up to 12 words and stops (R3.4, R3.9)', async () => {
+      const conversation = DataFactory.chatCompletion({
+        messages: [
+          { role: 'user', content: 'red green blue' },
+          { role: 'assistant', content: 'ok' },
+          { role: 'user', content: 'one two three four five' },
+        ],
+      });
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(conversation);
+
+      expect(response.status).toBe(200);
+      expect(response.data).toMatchObject({
+        choices: [{ message: { content: 'one two three four five one two three four five one two' }, finish_reason: 'stop' }],
+        usage: { completion_tokens: 12 },
+      });
+    });
+
+    it('cuts the answer at max_tokens with finish_reason length (R3.4, R3.9)', async () => {
+      const question = DataFactory.chatCompletion({
+        messages: [{ role: 'user', content: 'one two three four five six seven' }],
+        max_tokens: 5,
+      });
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+
+      expect(response.status).toBe(200);
+      expect(response.data).toMatchObject({
+        choices: [{ message: { content: 'one two three four five' }, finish_reason: 'length' }],
+        usage: { completion_tokens: 5 },
+      });
+    });
+
+    it('writes exactly max_tokens words when the message contains !long (R3.9)', async () => {
+      const question = DataFactory.chatCompletion({
+        messages: [{ role: 'user', content: 'alpha beta !long' }],
+        max_tokens: 20,
+      });
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+
+      expect(response.status).toBe(200);
+      expect(response.data).toMatchObject({
+        choices: [{ message: { content: 'alpha beta '.repeat(10).trim() }, finish_reason: 'length' }],
+        usage: { completion_tokens: 20 },
+      });
+    });
+
+    it('uses 16 as max_tokens when none is given (R3.2)', async () => {
+      const question = DataFactory.chatCompletion({ messages: [{ role: 'user', content: 'alpha beta !long' }] });
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+
+      expect(response.status).toBe(200);
+      expect(response.data.usage.completion_tokens).toBe(16); // !long writes exactly max_tokens words
+    });
   });
 });
