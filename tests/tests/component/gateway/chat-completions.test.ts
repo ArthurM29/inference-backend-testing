@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
+import { secondsLeftInMinute, sleep, waitIfMinuteEndsWithin } from '../../../framework/helpers/clock.js';
 import { ChatCompletionSchema } from '../../../framework/schemas/ChatCompletionSchema.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
@@ -243,6 +244,99 @@ describe('gateway: POST /v1/chat/completions', () => {
 
       expect(response.status).toBe(200);
       expect(response.data.usage.completion_tokens).toBe(16); // !long writes exactly max_tokens words
+    });
+  });
+
+  describe('request ID', () => {
+    it('returns the x-request-id the caller sends (R3.7)', async () => {
+      const sent = DataFactory.requestId();
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion(), {
+        headers: { 'x-request-id': sent },
+      });
+
+      expect(response.headers['x-request-id']).toBe(sent);
+    });
+
+    it('generates an x-request-id when the caller sends none (R3.7)', async () => {
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion());
+
+      expect(response.headers['x-request-id']).toBeTruthy();
+    });
+  });
+
+  describe('rate limit', () => {
+    // Each test has its own customer, so its own counter. Timeouts are raised because
+    // waitIfMinuteEndsWithin may wait up to 10 s for a fresh minute, and the last test waits for the reset.
+    const question = DataFactory.chatCompletion({ max_tokens: 1 }); // short, so the test stays well inside one minute
+
+    it('accepts exactly as many questions per minute as the limit allows (R4.1, R4.3)', { timeout: 20_000 }, async () => {
+      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
+      await waitIfMinuteEndsWithin(10);
+
+      const answers = [];
+      for (let i = 0; i < 3; i++) answers.push(await gateway.createChatCompletion(question));
+
+      expect(answers.map((a) => [a.status, a.headers['x-ratelimit-limit'], a.headers['x-ratelimit-remaining']])).toEqual([
+        [200, '3', '2'],
+        [200, '3', '1'],
+        [200, '3', '0'],
+      ]);
+    });
+
+    it('rejects every question over the limit until the next minute (R4.2, R4.3)', { timeout: 20_000 }, async () => {
+      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
+      await waitIfMinuteEndsWithin(10);
+      for (let i = 0; i < 3; i++) expect((await gateway.createChatCompletion(question)).status).toBe(200);
+
+      const rejected = await gateway.createChatCompletion(question);
+      const secondsToNextMinute = secondsLeftInMinute();
+
+      expect(rejected.status).toBe(429);
+      expect(rejected.data).toEqual({
+        error: {
+          type: 'rate_limit_error',
+          code: 'rate_limit_exceeded',
+          param: null,
+          message: 'Rate limit of 3 requests per minute exceeded',
+        },
+      });
+      expect(rejected.headers).toMatchObject({ 'x-ratelimit-limit': '3', 'x-ratelimit-remaining': '0' });
+      // Retry-After is the seconds until the next minute starts (R4.2). ±3 s: whole-second rounding, call time and clock differences.
+      const retryAfter = Number(rejected.headers['retry-after']);
+      expect(retryAfter).toBeCloseWithTolerance(secondsToNextMinute, 3);
+
+      // Later in the same minute: still rejected, and Retry-After counts down to the same moment.
+      await sleep(2000);
+      const stillRejected = await gateway.createChatCompletion(question);
+
+      expect(stillRejected.status).toBe(429);
+      expect(stillRejected.headers['x-ratelimit-remaining']).toBe('0');
+      expect(Number(stillRejected.headers['retry-after'])).toBeLessThan(retryAfter);
+    });
+
+    it('accepts questions again once Retry-After has passed (R4.1, R4.2)', { timeout: 75_000 }, async () => {
+      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
+      await waitIfMinuteEndsWithin(10);
+      for (let i = 0; i < 3; i++) expect((await gateway.createChatCompletion(question)).status).toBe(200);
+
+      const rejected = await gateway.createChatCompletion(question);
+      const rejectedAt = Date.now();
+      const retryAfter = Number(rejected.headers['retry-after']);
+      expect(rejected.status).toBe(429);
+
+      // Retry-After is in whole seconds (15 can mean 14.3), so check 2 s before and 1 s after it.
+      await sleep(rejectedAt + (retryAfter - 2) * 1000 - Date.now());
+      expect((await gateway.createChatCompletion(question)).status).toBe(429);
+
+      await sleep(rejectedAt + (retryAfter + 1) * 1000 - Date.now());
+      const accepted = await gateway.createChatCompletion(question);
+
+      expect(accepted.status).toBe(200);
+      expect(accepted.headers['x-ratelimit-remaining']).toBe('2'); // a new minute, so the count starts again
     });
   });
 });

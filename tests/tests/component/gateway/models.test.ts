@@ -76,8 +76,8 @@ describe('gateway: GET /v1/models', () => {
 
   describe('rate limit', () => {
     it('does not count model listings towards the rate limit (R4.5)', async () => {
-      const limited = await new AdminService().createCustomer({ requestsPerMinute: 2 });
-      const gateway = new GatewayClient(limited.apiKey);
+      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 2 });
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
 
       for (let i = 0; i < 5; i++) {
         expect((await gateway.listModels()).status).toBe(200);
