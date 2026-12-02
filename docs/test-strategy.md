@@ -45,11 +45,15 @@ Only behaviour that exists because two services interact, and that the happy-pat
 | admin-api → gateway (via Redis) | A revoked key is refused on the very next question | R7.1 |
 | admin-api → gateway | Revoking one key leaves the org's other keys working | R7.3 |
 | auth-service → gateway | A token works; a revoked token gets 401; a read-only token gets 403 when asking | R2.8, R2.10 |
+| auth-service → gateway | An expired token gets 401, allowing 30 s of clock difference | R2.6 |
+| auth-service → gateway | A token with an invalid signature, the wrong audience or the wrong issuer gets 401 | R2.7 |
 | gateway → billing-service | A failed question (502, 504) is not billed | R5.6, R8.4 |
 | gateway → billing-service | A rejected question (429) is not billed | R4.4 |
 | gateway → billing-service | A streamed answer is billed once, after the stream ends | R5.1, R5.8 |
 | gateway → billing-service | With billing stopped, questions still work; all usage appears once it restarts | R5.9 |
 | gateway → inference-engine | Model error gives 502; no answer within 10 s gives 504 | R8.1, R8.2 |
+
+Expired and tampered tokens are created in the test rather than waited for (a real token lives 5 minutes): signed with the lab's signing key and a past expiry, the wrong audience or the wrong issuer, or signed with the test's own key for the invalid signature.
 
 The last two rows need a differently configured stack (billing container stopped; `FAIL_RATE` / `HANG_RATE` set), so they run separately, not on every push.
 
