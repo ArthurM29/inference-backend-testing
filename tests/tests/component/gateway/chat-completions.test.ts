@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
+import { ChatCompletionSchema } from '../../../framework/schemas/ChatCompletionSchema.js';
+import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
 
 describe('gateway: POST /v1/chat/completions', () => {
@@ -141,6 +143,23 @@ describe('gateway: POST /v1/chat/completions', () => {
           message: "The model 'fb-unknown' does not exist",
         },
       });
+    });
+  });
+
+  describe('answer', () => {
+    it('returns the answer in the OpenAI chat completion format (R3.1, R3.4)', async () => {
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion());
+
+      expect(response.status).toBe(200);
+      expectToMatchSchema(ChatCompletionSchema, response.data);
+    });
+
+    // Both models, so an answer that always comes from one of them fails.
+    it.each(['fb-small', 'fb-large'])('answers with %s when it is requested (R3.1)', async (model) => {
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion({ model }));
+
+      expect(response.status).toBe(200);
+      expect(response.data.model).toBe(model);
     });
   });
 });
