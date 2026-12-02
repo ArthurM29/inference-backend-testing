@@ -41,27 +41,73 @@ describe('gateway: POST /v1/chat/completions', () => {
 
   describe('validation', () => {
     it.each([
-      { condition: 'model is missing', question: DataFactory.chatCompletion({ model: undefined }) },
-      { condition: 'model is empty', question: DataFactory.chatCompletion({ model: '' }) },
-      { condition: 'messages is missing', question: DataFactory.chatCompletion({ messages: undefined }) },
-      { condition: 'messages is an empty list', question: DataFactory.chatCompletion({ messages: [] }) },
+      {
+        condition: 'model is missing',
+        question: DataFactory.chatCompletion({ model: undefined }),
+        param: 'model', message: 'model: model is required',
+      },
+      {
+        condition: 'model is empty',
+        question: DataFactory.chatCompletion({ model: '' }),
+        param: 'model', message: 'model: String must contain at least 1 character(s)',
+      },
+      {
+        condition: 'messages is missing',
+        question: DataFactory.chatCompletion({ messages: undefined }),
+        param: 'messages', message: 'messages: Required',
+      },
+      {
+        condition: 'messages is an empty list',
+        question: DataFactory.chatCompletion({ messages: [] }),
+        param: 'messages', message: 'messages: messages must be a non-empty array',
+      },
       {
         condition: 'a role is not system, user or assistant',
         // @ts-expect-error: invalid role on purpose
         question: DataFactory.chatCompletion({ messages: [{ role: 'bot', content: 'Hello' }] }),
+        param: 'messages.0.role',
+        message: "messages.0.role: Invalid enum value. Expected 'system' | 'user' | 'assistant', received 'bot'",
       },
-      { condition: "a message's content is empty", question: DataFactory.chatCompletion({ messages: [{ role: 'user', content: '' }] }) },
-      { condition: 'max_tokens is 0, below the minimum', question: DataFactory.chatCompletion({ max_tokens: 0 }) },
-      { condition: 'max_tokens is 257, above the fb-small maximum', question: DataFactory.chatCompletion({ model: 'fb-small', max_tokens: 257 }) },
-      { condition: 'max_tokens is 513, above the fb-large maximum', question: DataFactory.chatCompletion({ model: 'fb-large', max_tokens: 513 }) },
-      { condition: 'max_tokens is 1.5, not a whole number', question: DataFactory.chatCompletion({ max_tokens: 1.5 }) },
-      { condition: 'temperature is 2.1, above the maximum', question: DataFactory.chatCompletion({ temperature: 2.1 }) },
-      { condition: 'temperature is -0.1, below the minimum', question: DataFactory.chatCompletion({ temperature: -0.1 }) },
-    ])('returns 400 in the OpenAI error format when $condition (R3.2, R3.8)', async ({ question }) => {
+      {
+        condition: "a message's content is empty",
+        question: DataFactory.chatCompletion({ messages: [{ role: 'user', content: '' }] }),
+        param: 'messages.0.content', message: 'messages.0.content: content must be a non-empty string',
+      },
+      {
+        condition: 'max_tokens is 0, below the minimum',
+        question: DataFactory.chatCompletion({ max_tokens: 0 }),
+        param: 'max_tokens', message: 'max_tokens: Number must be greater than or equal to 1',
+      },
+      {
+        condition: 'max_tokens is 257, above the fb-small maximum',
+        question: DataFactory.chatCompletion({ model: 'fb-small', max_tokens: 257 }),
+        param: 'max_tokens', message: 'max_tokens must be between 1 and 256 for fb-small',
+      },
+      {
+        condition: 'max_tokens is 513, above the fb-large maximum',
+        question: DataFactory.chatCompletion({ model: 'fb-large', max_tokens: 513 }),
+        param: 'max_tokens', message: 'max_tokens must be between 1 and 512 for fb-large',
+      },
+      {
+        condition: 'max_tokens is 1.5, not a whole number',
+        question: DataFactory.chatCompletion({ max_tokens: 1.5 }),
+        param: 'max_tokens', message: 'max_tokens: Expected integer, received float',
+      },
+      {
+        condition: 'temperature is 2.1, above the maximum',
+        question: DataFactory.chatCompletion({ temperature: 2.1 }),
+        param: 'temperature', message: 'temperature: Number must be less than or equal to 2',
+      },
+      {
+        condition: 'temperature is -0.1, below the minimum',
+        question: DataFactory.chatCompletion({ temperature: -0.1 }),
+        param: 'temperature', message: 'temperature: Number must be greater than or equal to 0',
+      },
+    ])('returns 400 in the OpenAI error format when $condition (R3.2, R3.8)', async ({ question, param, message }) => {
       const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
 
       expect(response.status).toBe(400);
-      expectToMatchSchema(ErrorResponseSchema, response.data);
+      expect(response.data).toEqual({ error: { type: 'invalid_request_error', code: 'invalid_request', param, message } });
     });
 
     it.each([
