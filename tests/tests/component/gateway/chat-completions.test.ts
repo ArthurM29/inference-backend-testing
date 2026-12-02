@@ -1,8 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
-import { ErrorResponseSchema } from '../../../framework/schemas/ErrorResponseSchema.js';
-import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
 
 describe('gateway: POST /v1/chat/completions', () => {
@@ -14,17 +12,19 @@ describe('gateway: POST /v1/chat/completions', () => {
 
   describe('authentication', () => {
     it.each([
-      { condition: 'the Authorization header is missing', authorization: null },
-      { condition: 'the header uses Basic instead of Bearer', authorization: 'Basic abc' },
-      { condition: 'Bearer has no credential', authorization: 'Bearer' },
-      { condition: 'the API key is unknown', authorization: `Bearer ${DataFactory.unknownApiKey()}` },
-    ])('returns 401 in the OpenAI error format when $condition (R2.2, R3.8)', async ({ authorization }) => {
+      { condition: 'the Authorization header is missing', authorization: null, message: 'Missing Authorization header' },
+      { condition: 'the header uses Basic instead of Bearer', authorization: 'Basic abc', message: 'Authorization header must be "Bearer <credential>"' },
+      { condition: 'Bearer has no credential', authorization: 'Bearer', message: 'Authorization header must be "Bearer <credential>"' },
+      { condition: 'the API key is unknown', authorization: `Bearer ${DataFactory.unknownApiKey()}`, message: 'Invalid or revoked API key' },
+    ])('returns 401 in the OpenAI error format when $condition (R2.2, R3.8)', async ({ authorization, message }) => {
       const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion(), {
         headers: { Authorization: authorization },
       });
 
       expect(response.status).toBe(401);
-      expectToMatchSchema(ErrorResponseSchema, response.data);
+      expect(response.data).toEqual({
+        error: { type: 'authentication_error', code: 'invalid_api_key', param: null, message },
+      });
     });
 
     // Anonymous callers must not learn the API's validation rules.
@@ -36,6 +36,9 @@ describe('gateway: POST /v1/chat/completions', () => {
       });
 
       expect(response.status).toBe(401);
+      expect(response.data).toEqual({
+        error: { type: 'authentication_error', code: 'invalid_api_key', param: null, message: 'Missing Authorization header' },
+      });
     });
   });
 
