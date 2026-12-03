@@ -24,6 +24,33 @@
 
 Component tests already run against the real Redis, Postgres and RabbitMQ in Docker, so a service talking to its own storage needs no separate level.
 
+### One flow at every level: asking a question and being billed
+
+Each level asks a different question about the same flow (F3 Asking a question, F5 Billing). A check belongs to the lowest level that can prove it: that level is the fastest, and when it fails it names the broken service.
+
+The flow: a customer sends a question to the gateway. The gateway checks the key, the request and the rate limit, gets the answer from inference-engine and returns it, then publishes a usage event to RabbitMQ. billing-service reads the event, calculates the cost and adds it to the customer's daily total. The customer reads their usage and bill from admin-api.
+
+| Level | The question it answers | What it checks in this flow | What it leaves to other levels |
+|---|---|---|---|
+| **Component** | Does each service do its own job right? | **Gateway:** authentication, validation, answer format and token counts, streaming, rate limit; one usage event per answer with the right customer, key, model and tokens; no event for rejected questions. **billing-service** (events published straight into the queue): cost formula and rounding, daily totals per UTC day, a duplicate event recorded once, unreadable events set aside | Whether the other service understands what this one sends |
+| **Integration** | Do two services work together, especially when something breaks? | **Gateway → billing:** everything answered is billed, exactly once (reconciliation); billing down, then back: nothing lost (R5.9); RabbitMQ down: answers still work, usage is lost (known gap); failed questions (502, 504) not billed | Field-by-field details, already proven by component tests |
+| **E2E** | Can a customer actually do the job? | One journey: sign up, ask, see the usage and the bill; the bill matches the answer | Edge cases, errors, formats: too slow to run here, and a failure wouldn't say which service broke |
+
+**Why not test everything end to end?** The cost formula, for example, could be checked through the whole product. But that test would take seconds instead of milliseconds, depend on four services, and when it failed, it would only say "the bill is wrong", not where. A billing component test says "billing rounds wrong". E2E proves the parts are connected; component tests prove each part is right.
+
+**Why integration tests are mostly about failures:** the happy path between gateway and billing is already crossed by the E2E journey. What E2E can't show is what happens when the connection breaks: a service down, a message delivered twice, a broker restart. That's where the expensive bugs are (lost or doubled billing), and only a test that controls both sides can create those situations.
+
+**How a failure points to its cause:** if E2E fails but all component tests pass, the problem is in a connection, so look at the integration tests. If a component test fails, that service is broken, and E2E will usually fail too.
+
+**Where this flow stands**
+
+| Level | Tests | Status |
+|---|---|---|
+| Component: gateway | `component/gateway/*` (incl. `usage-events.test.ts`) | Done |
+| Component: billing-service | (none yet) | To do: cost and rounding, duplicate recorded once, unreadable event set aside |
+| Integration | `integration/billing-reconciliation.test.ts`; `resilience/broker-down.test.ts` (runs on its own) | Reconciliation and RabbitMQ outage done; billing down and failed questions to do |
+| E2E | `e2e/customer-journey.test.ts` | Done |
+
 ### Component: which services
 
 Each service is called directly, and the tests check both the response and the data it leaves behind (Postgres rows, Redis keys, queue messages).
@@ -190,6 +217,7 @@ Where testing stands, kept up to date as tests are added. The generated traceabi
 | Streamed text ends with an extra space (the fake model sends "word " instead of " word") | inference-engine (fake mode) | Known bug, `it.fails` |
 | Validation messages are inconsistent: some written by the developers, some zod defaults ("Required", "Number must be greater than or equal to 1"), and only the model limit states the allowed range | gateway | Low priority |
 | "Rate limit of 1 requests per minute exceeded": wrong plural | gateway | Low priority |
+| **Usage is lost when RabbitMQ is unreachable.** The gateway still answers (fails open, as real systems do), but if publishing the usage event fails it only logs an error: the event is never retried, so the question is never billed. Real metering systems close this gap with a producer retry buffer or outbox, a publish-failure metric with an alert, and a regular reconciliation of answered vs. billed requests | gateway | Risk: lost revenue. Shown by `resilience/broker-down.test.ts` (`it.fails`) |
 
 ### Open questions for the product owner
 
@@ -197,3 +225,4 @@ Where testing stands, kept up to date as tests are added. The generated traceabi
 - R3.1: say "exactly these models", so an extra model is a defect.
 - R3.2: list `model` as required (the gateway already rejects it when missing).
 - R3.6: should `stream_options` without `stream: true` be rejected (OpenAI returns 400) or ignored (the gateway's behaviour)?
+- R5.9 covers billing being down, not RabbitMQ. When the broker is down, should questions still be answered (losing or delaying their billing) or refused? If answered, how quickly must the missing usage be recovered?
