@@ -48,7 +48,7 @@ The flow: a customer sends a question to the gateway. The gateway checks the key
 |---|---|---|
 | Component: gateway | `component/gateway/*` (incl. `usage-events.test.ts`) | Done |
 | Component: billing-service | (none yet) | To do: cost and rounding, duplicate recorded once, unreadable event set aside |
-| Integration | `integration/billing-reconciliation.test.ts`; `resilience/broker-down.test.ts` (runs on its own) | Reconciliation and RabbitMQ outage done; billing down and failed questions to do |
+| Integration | `integration/billing-reconciliation.test.ts`; `integration/outages/broker-down.test.ts` (runs on its own) | Reconciliation and RabbitMQ outage done; billing down and failed questions to do |
 | E2E | `e2e/customer-journey.test.ts` | Done |
 
 ### Component: which services
@@ -217,7 +217,7 @@ Where testing stands, kept up to date as tests are added. The generated traceabi
 | Streamed text ends with an extra space (the fake model sends "word " instead of " word") | inference-engine (fake mode) | Known bug, `it.fails` |
 | Validation messages are inconsistent: some written by the developers, some zod defaults ("Required", "Number must be greater than or equal to 1"), and only the model limit states the allowed range | gateway | Low priority |
 | "Rate limit of 1 requests per minute exceeded": wrong plural | gateway | Low priority |
-| **Usage is lost when RabbitMQ is unreachable.** The gateway still answers (fails open, as real systems do), but if publishing the usage event fails it only logs an error: the event is never retried, so the question is never billed. Real metering systems close this gap with a producer retry buffer or outbox, a publish-failure metric with an alert, and a regular reconciliation of answered vs. billed requests | gateway | Risk: lost revenue. Shown by `resilience/broker-down.test.ts` (`it.fails`) |
+| **Usage is lost when RabbitMQ is unreachable.** The gateway still answers (fails open, as real systems do), but if publishing the usage event fails it only logs an error: the event is never retried, so the question is never billed. Real metering systems close this gap with a producer retry buffer or outbox, a publish-failure metric with an alert, and a regular reconciliation of answered vs. billed requests | gateway | Risk: lost revenue. Shown by `integration/outages/broker-down.test.ts` (`it.fails`) |
 
 ### Open questions for the product owner
 

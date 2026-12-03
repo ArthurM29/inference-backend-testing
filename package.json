@@ -9,7 +9,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "test": "vitest run",
     "test:component": "vitest run tests/tests/component",
-    "test:e2e": "vitest run tests/tests/e2e"
+    "test:e2e": "vitest run tests/tests/e2e",
+    "test:disruptive": "DISRUPTIVE_TESTS=1 vitest run tests/tests/integration/outages"
   },
   "dependencies": {
     "pg": "^8.13.0"
