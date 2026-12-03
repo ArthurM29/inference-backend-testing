@@ -134,4 +134,34 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
     expect(response.status).toBe(200);
     expect(chunks.filter((chunk) => 'usage' in chunk)).toEqual([]);
   });
+
+  // The gateway writes the headers of a streamed answer by hand, separately from normal answers,
+  // so these are checked again here.
+
+  it('returns the x-request-id the caller sends on a streamed answer (R3.7)', async () => {
+    const sent = DataFactory.requestId();
+
+    const response = await new GatewayClient(customer.apiKey).streamChatCompletion(DataFactory.chatCompletion(), {
+      headers: { 'x-request-id': sent },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers['x-request-id']).toBe(sent);
+  });
+
+  it('generates an x-request-id on a streamed answer when the caller sends none (R3.7)', async () => {
+    const response = await new GatewayClient(customer.apiKey).streamChatCompletion(DataFactory.chatCompletion());
+
+    expect(response.status).toBe(200);
+    expect(response.headers['x-request-id']).toBeTruthy();
+  });
+
+  it('returns the rate limit and remaining questions in the headers of a streamed answer (R4.3)', async () => {
+    const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+
+    const response = await new GatewayClient(lowLimitCustomer.apiKey).streamChatCompletion(DataFactory.chatCompletion());
+
+    expect(response.status).toBe(200);
+    expect(response.headers).toMatchObject({ 'x-ratelimit-limit': '3', 'x-ratelimit-remaining': '2' });
+  });
 });
