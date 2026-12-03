@@ -94,4 +94,44 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
     expect([normalAnswer.status, streamedAnswer.status]).toEqual([200, 200]);
     expect(streamedText).toBe(normalAnswer.data.choices[0].message.content);
   });
+
+  it('sends one extra event with empty choices and the token usage just before [DONE] when include_usage is true (R3.6)', async () => {
+    const question = DataFactory.chatCompletion({
+      messages: [{ role: 'user', content: 'one two three' }],
+      max_tokens: 4,
+      stream_options: { include_usage: true },
+    });
+
+    const response = await new GatewayClient(customer.apiKey).streamChatCompletion(question);
+    const { chunks, endsWithDone } = parseChatCompletionStream(response.data);
+
+    expect(response.status).toBe(200);
+    expect(chunks).toHaveLength(4 + 1); // 4 tokens, then the usage event
+    expect(chunks.at(-1)).toMatchObject({
+      choices: [],
+      usage: {
+        prompt_tokens: 3 + 3, // 3 words + 3 for the one message (R3.9)
+        completion_tokens: 4, // max_tokens
+        total_tokens: 6 + 4,
+      },
+    });
+    expect(endsWithDone).toBe(true); // the usage event is the last one before [DONE]
+  });
+
+  it.each([
+    { condition: 'stream_options is not sent', streamOptions: undefined },
+    { condition: 'include_usage is false', streamOptions: { include_usage: false } },
+  ])('sends no usage event when $condition (R3.6)', async ({ streamOptions }) => {
+    const question = DataFactory.chatCompletion({
+      messages: [{ role: 'user', content: 'one two three' }],
+      max_tokens: 4,
+      stream_options: streamOptions,
+    });
+
+    const response = await new GatewayClient(customer.apiKey).streamChatCompletion(question);
+    const { chunks } = parseChatCompletionStream(response.data);
+
+    expect(response.status).toBe(200);
+    expect(chunks.filter((chunk) => 'usage' in chunk)).toEqual([]);
+  });
 });
