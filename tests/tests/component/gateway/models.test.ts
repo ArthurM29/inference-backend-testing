@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
-import { ModelRepository } from '../../../framework/repositories/ModelRepository.js';
+import { PostgresModelRepository } from '../../../framework/repositories/PostgresModelRepository.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { ModelListSchema } from '../../../framework/schemas/ModelListSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
 
 describe('gateway: GET /v1/models', () => {
-  const modelsInDb = new ModelRepository();
+  const modelsInDb = new PostgresModelRepository();
   let customer: Customer;
 
   beforeAll(async () => {

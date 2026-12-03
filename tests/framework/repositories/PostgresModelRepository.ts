@@ -1,7 +1,7 @@
 import { sharedDb, type DbHelper } from '../helpers/DbHelper.js';
 
 // Reads the model catalog (the models table) for checking API responses against it.
-export class ModelRepository {
+export class PostgresModelRepository {
   constructor(private readonly db: DbHelper = sharedDb()) {}
 
   async listModelIds(): Promise<string[]> {
