@@ -76,4 +76,22 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
     expect(response.status).toBe(200);
     expect(endsWithDone).toBe(true);
   });
+
+  // A customer must get the same answer whether they stream it or not; the app joins the pieces.
+  // Known bug: the fake model sends each word with a space after it ("one ", "two "), so the joined
+  // streamed text ends with an extra space. Real models put the space before the word (" two").
+  // Remove `.fails` once fixed; Vitest reports this test as failing as soon as it passes.
+  it.fails('streams pieces that join into the same text as the normal answer (R3.5)', async () => {
+    const question = DataFactory.chatCompletion({ messages: [{ role: 'user', content: 'one two three' }] });
+    const gateway = new GatewayClient(customer.apiKey);
+
+    const normalAnswer = await gateway.createChatCompletion(question);
+    const streamedAnswer = await gateway.streamChatCompletion(question);
+    const streamedText = parseChatCompletionStream(streamedAnswer.data)
+      .chunks.map((chunk) => chunk.choices[0].delta.content)
+      .join('');
+
+    expect([normalAnswer.status, streamedAnswer.status]).toEqual([200, 200]);
+    expect(streamedText).toBe(normalAnswer.data.choices[0].message.content);
+  });
 });
