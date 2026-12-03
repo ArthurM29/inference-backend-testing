@@ -151,3 +151,49 @@ Uses: the list of uncovered requirements is the test backlog; the summary is inp
 ## 10. Open questions and assumptions
 
 -
+
+## 11. Progress and backlog
+
+Where testing stands, kept up to date as tests are added. The generated traceability (section 9) will replace the coverage part once it exists.
+
+### Component: gateway
+
+**Done**
+
+| File | Covers |
+|---|---|
+| `gateway/models.test.ts` | Authentication (4 cases, exact 401 body); list format (known bug: `created` missing); exactly the models in the catalog and exactly `fb-small`, `fb-large`; `x-request-id` echoed and generated; listings don't count towards the rate limit (R4.5) |
+| `gateway/chat-completions.test.ts` | Authentication (4 cases, key checked before validation); validation (12 rejected cases with exact error body, 5 accepted boundary values); unknown model (404); answer format; requested model; total = prompt + completion; prompt token count; repeating the last user message; cut at `max_tokens`; `!long`; default `max_tokens` 16; `x-request-id`; rate limit: exactly the limit accepted, 429 with `Retry-After` until the minute ends, accepted again after the reset |
+| `gateway/chat-completions-streaming.test.ts` | Errors before streaming come back as JSON (401, 400, 404); one token per event; role in the first event only; `finish_reason` in the last event only (`length`, `stop`); ends with `[DONE]`; streamed text equals the normal answer (known bug: trailing space); usage event with `include_usage`, none without; `x-request-id`; rate limit headers |
+
+**Still to do**
+
+| What | Why | Needs |
+|---|---|---|
+| One usage event published to RabbitMQ per answer, normal and streamed, with the right org, model and token counts (R5.1) | Billing depends on it; no response shows a wrong event | RabbitMQ helper listening on the `usage` exchange |
+| No usage event for rejected questions (400, 404, 429) | Customers mustn't pay for errors | Same helper |
+| Authentication side effects: `last_used_at` updated in Postgres; key cached in Redis (`apikey:<hash>`, 60 s) | Technical behaviour; the cache affects how fast a revoked key stops working | Redis helper, `ApiKeyRepository` |
+
+**Smaller items**
+
+- `max_tokens` -1 as a validation case (0 is covered; negative numbers can take a different code path).
+- Tests that need `ENGINE_MODE=fake` (exact counts and texts) don't skip themselves when the stack runs on Ollama.
+- Two answer tests check the fake model's own rules (repeating the last user message, `!long`), not the gateway's; move them to inference-engine component tests.
+- Real streaming: the first event arrives well before the last (catches a gateway or proxy that buffers the whole answer).
+- Compatibility test with the official OpenAI SDK against the gateway (R3.1, the way customers use it).
+
+### Findings to report
+
+| Finding | Where | Status |
+|---|---|---|
+| `/v1/models` items have no `created` field, which OpenAI's format has | gateway | Known bug, `it.fails` |
+| Streamed text ends with an extra space (the fake model sends "word " instead of " word") | inference-engine (fake mode) | Known bug, `it.fails` |
+| Validation messages are inconsistent: some written by the developers, some zod defaults ("Required", "Number must be greater than or equal to 1"), and only the model limit states the allowed range | gateway | Low priority |
+| "Rate limit of 1 requests per minute exceeded": wrong plural | gateway | Low priority |
+
+### Open questions for the product owner
+
+- R4.3: do rate limit headers belong on every response or only on questions? Today `/v1/models` has none.
+- R3.1: say "exactly these models", so an extra model is a defect.
+- R3.2: list `model` as required (the gateway already rejects it when missing).
+- R3.6: should `stream_options` without `stream: true` be rejected (OpenAI returns 400) or ignored (the gateway's behaviour)?
