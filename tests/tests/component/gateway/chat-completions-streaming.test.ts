@@ -39,4 +39,41 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
     expect(chunks[0].choices[0].delta.role).toBe('assistant');
     expect(chunks.slice(1).map((chunk) => chunk.choices[0].delta.role)).toEqual([undefined, undefined, undefined]);
   });
+
+  // Both reasons, because the stream works out finish_reason separately from normal answers.
+  it.each([
+    {
+      condition: 'the answer is cut at max_tokens',
+      finishReason: 'length',
+      maxTokens: 4, // the model would write 12 words, so it is cut after 4
+      expected: [null, null, null, 'length'],
+    },
+    {
+      condition: 'the model finishes on its own',
+      finishReason: 'stop',
+      maxTokens: 16, // the model writes 12 words and stops before the limit
+      expected: [...Array(11).fill(null), 'stop'],
+    },
+  ])(`sends finish_reason only in the last event, as '$finishReason' when $condition (R3.4, R3.5)`, async ({ maxTokens, expected }) => {
+    const question = DataFactory.chatCompletion({
+      messages: [{ role: 'user', content: 'one two three' }],
+      max_tokens: maxTokens,
+    });
+
+    const response = await new GatewayClient(customer.apiKey).streamChatCompletion(question);
+    const { chunks } = parseChatCompletionStream(response.data);
+
+    expect(response.status).toBe(200);
+    expect(chunks.map((chunk) => chunk.choices[0].finish_reason)).toEqual(expected);
+  });
+
+  it('ends the stream with data: [DONE] (R3.5)', async () => {
+    const question = DataFactory.chatCompletion({ messages: [{ role: 'user', content: 'one two three' }] });
+
+    const response = await new GatewayClient(customer.apiKey).streamChatCompletion(question);
+    const { endsWithDone } = parseChatCompletionStream(response.data);
+
+    expect(response.status).toBe(200);
+    expect(endsWithDone).toBe(true);
+  });
 });
