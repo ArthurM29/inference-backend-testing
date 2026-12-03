@@ -64,13 +64,14 @@ export class UsageEventListener {
     return [];
   }
 
+  // The events received so far for one request, without waiting.
+  eventsOfRequest(requestId: string): UsageEvent[] {
+    return this.received.filter((event) => event.request_id === requestId);
+  }
+
   async stop(): Promise<void> {
     await this.channel.close();
     await this.connection.close();
-  }
-
-  private eventsOfRequest(requestId: string): UsageEvent[] {
-    return this.received.filter((event) => event.request_id === requestId);
   }
 }
 
