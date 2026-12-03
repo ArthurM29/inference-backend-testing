@@ -13,6 +13,50 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
     customer = await new AdminService().createCustomer();
   });
 
+  // The gateway checks the key, the request and the model before it starts streaming,
+  // so these errors must come back as a normal JSON error response, not as a stream.
+  describe('errors', () => {
+    it.each([
+      {
+        condition: 'the API key is unknown',
+        credential: DataFactory.unknownApiKey(),
+        question: DataFactory.chatCompletion(),
+        status: 401,
+        error: { type: 'authentication_error', code: 'invalid_api_key', param: null, message: 'Invalid or revoked API key' },
+      },
+      {
+        condition: 'messages is an empty list',
+        credential: undefined, // the shared customer's key
+        question: DataFactory.chatCompletion({ messages: [] }),
+        status: 400,
+        error: {
+          type: 'invalid_request_error',
+          code: 'invalid_request',
+          param: 'messages',
+          message: 'messages: messages must be a non-empty array',
+        },
+      },
+      {
+        condition: 'the model does not exist',
+        credential: undefined, // the shared customer's key
+        question: DataFactory.chatCompletion({ model: 'fb-unknown' }),
+        status: 404,
+        error: {
+          type: 'invalid_request_error',
+          code: 'model_not_found',
+          param: 'model',
+          message: "The model 'fb-unknown' does not exist",
+        },
+      },
+    ])('returns a normal JSON error ($status), not a stream, when $condition (R3.5, R3.8)', async ({ credential, question, status, error }) => {
+      const response = await new GatewayClient(credential ?? customer.apiKey).streamChatCompletion(question);
+
+      expect(response.status).toBe(status);
+      expect(response.headers['content-type']).toMatch(/^application\/json/);
+      expect(JSON.parse(response.data)).toEqual({ error });
+    });
+  });
+
   describe('stream format', () => {
     it('streams each token of the answer in its own event (R3.5)', async () => {
       const question = DataFactory.chatCompletion({
