@@ -29,4 +29,10 @@ export class AdminService {
 
     return { orgId: orgResponse.data.id, apiKeyId: keyResponse.data.id, apiKey: keyResponse.data.key };
   }
+
+  // Cancels the customer's API key, as an admin does through admin-api.
+  async revokeApiKey(customer: Customer): Promise<void> {
+    const response = await this.admin.revokeApiKey(customer.apiKeyId);
+    expect(response.status, `revokeApiKey: ${JSON.stringify(response.data)}`).toBe(200);
+  }
 }

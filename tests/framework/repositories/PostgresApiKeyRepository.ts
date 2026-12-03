@@ -9,4 +9,10 @@ export class PostgresApiKeyRepository {
   async markRevoked(apiKeyId: string): Promise<void> {
     await this.db.query('update api_keys set revoked_at = now() where id = $1', [apiKeyId]);
   }
+
+  // When the key was revoked, or null if it is active.
+  async findRevokedAt(apiKeyId: string): Promise<Date | null> {
+    const rows = await this.db.query<{ revoked_at: Date | null }>('select revoked_at from api_keys where id = $1', [apiKeyId]);
+    return rows[0].revoked_at;
+  }
 }

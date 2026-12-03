@@ -29,8 +29,34 @@ describe('gateway: API key cache in Redis', () => {
     expect(cachedAfter?.secondsUntilExpiry).toBeCloseWithTolerance(60, 3); // a few seconds may pass before we read it
   });
 
+  // Redis deletes the cached copy after 60 s; deleting this key's copy creates the same situation without
+  // waiting. Only this key's copy is deleted, never all of Redis: other tests' rate limit counters and
+  // revoked tokens live there too.
+  it('checks Postgres and caches the API key again when its cached copy has expired', async () => {
+    const customer = await new AdminService().createCustomer();
+    const gateway = new GatewayClient(customer.apiKey);
+    const question = DataFactory.chatCompletion({ max_tokens: 1 });
+    const apiKeyCache = new RedisApiKeyCacheRepository();
+
+    const firstAnswer = await gateway.createChatCompletion(question); // caches the key
+    await apiKeyCache.deleteByApiKey(customer.apiKey); // as if the cached copy had expired
+    const cachedAfterExpiry = await apiKeyCache.findByApiKey(customer.apiKey);
+    const answerAfterExpiry = await gateway.createChatCompletion(question);
+    const cachedAgain = await apiKeyCache.findByApiKey(customer.apiKey);
+
+    expect(firstAnswer.status).toBe(200);
+    expect(cachedAfterExpiry).toBeNull(); // so the gateway had to go to Postgres
+    expect(answerAfterExpiry.status).toBe(200); // the key is still valid in Postgres
+    expect(cachedAgain?.value).toEqual({
+      id: customer.apiKeyId,
+      org_id: customer.orgId,
+      revoked: false,
+    });
+    expect(cachedAgain?.secondsUntilExpiry).toBeCloseWithTolerance(60, 3); // a fresh 60 s
+  });
+
   // Proves the gateway really uses the cached copy: make Postgres and the cache disagree, and see which
-  // one the gateway believes. Also shows the risk: a key revoked without clearing the cache (e.g. straight
+  // one the gateway uses. Also shows the risk: a key revoked without clearing the cache (e.g. straight
   // in the database instead of through admin-api) keeps working until the cached copy expires.
   it('accepts the API key from its cached copy, without checking Postgres, until the cached copy is gone', async () => {
     const customer = await new AdminService().createCustomer();
