@@ -22,7 +22,8 @@ export async function expectNoUsageEventForRejectedRequest(
     headers: { 'x-request-id': markerRequestId },
   });
   expect(marker.status, `marker question: ${JSON.stringify(marker.data)}`).toBe(200);
-  expect(await usageEvents.waitForEventsOfRequest(markerRequestId), 'marker question published no usage event').toHaveLength(1);
+  const markerEvents = await usageEvents.waitForEventsOfRequest(markerRequestId); // only events with the marker's request id
+  expect(markerEvents, 'marker question published no usage event').toHaveLength(1);
 
   expect(usageEvents.eventsOfRequest(rejectedRequestId), `usage events for rejected request ${rejectedRequestId}`).toEqual([]);
 }
