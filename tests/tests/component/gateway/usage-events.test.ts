@@ -95,6 +95,48 @@ describe('gateway: usage events published to RabbitMQ', () => {
       const eventIds = eventsPerQuestion.map((events) => events[0].event_id);
       expect(new Set(eventIds).size).toBe(5);
     });
+
+    // One customer must never be billed for another's usage. Sent at the same moment, so a mix-up
+    // between requests handled together would show. Different max_tokens give the answers different
+    // token counts, so an amount moved to the other customer's event shows too.
+    it('publishes each event with the organization and token counts of the customer who asked, when two customers ask at the same time (R5.1)', async () => {
+      const [firstCustomer, secondCustomer] = await Promise.all([
+        new AdminService().createCustomer(),
+        new AdminService().createCustomer(),
+      ]);
+      const firstRequestId = DataFactory.requestId();
+      const secondRequestId = DataFactory.requestId();
+
+      const responses = await Promise.all([
+        new GatewayClient(firstCustomer.apiKey).createChatCompletion(DataFactory.chatCompletion({ max_tokens: 3 }), {
+          headers: { 'x-request-id': firstRequestId },
+        }),
+        new GatewayClient(secondCustomer.apiKey).createChatCompletion(DataFactory.chatCompletion({ max_tokens: 7 }), {
+          headers: { 'x-request-id': secondRequestId },
+        }),
+      ]);
+      const [firstEvents, secondEvents] = await Promise.all([
+        usageEvents.waitForEventsOfRequest(firstRequestId),
+        usageEvents.waitForEventsOfRequest(secondRequestId),
+      ]);
+
+      const [firstResponse, secondResponse] = responses;
+      expect([firstResponse.status, secondResponse.status]).toEqual([200, 200]);
+      expect(firstEvents).toHaveLength(1);
+      expect(firstEvents[0]).toMatchObject({
+        org_id: firstCustomer.orgId,
+        prompt_tokens: firstResponse.data.usage.prompt_tokens,
+        completion_tokens: firstResponse.data.usage.completion_tokens, // 3
+        total_tokens: firstResponse.data.usage.total_tokens,
+      });
+      expect(secondEvents).toHaveLength(1);
+      expect(secondEvents[0]).toMatchObject({
+        org_id: secondCustomer.orgId,
+        prompt_tokens: secondResponse.data.usage.prompt_tokens,
+        completion_tokens: secondResponse.data.usage.completion_tokens, // 7
+        total_tokens: secondResponse.data.usage.total_tokens,
+      });
+    });
   });
 
   // A rejected question must not be billed. expectNoUsageEventForRejectedRequest explains how "no event" is proven.
