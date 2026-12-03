@@ -5,6 +5,8 @@ import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { waitIfMinuteEndsWithin } from '../../../framework/helpers/clock.js';
 import { parseChatCompletionStream } from '../../../framework/helpers/serverSentEvents.js';
 import { sharedUsageEventListener, type UsageEventListener } from '../../../framework/helpers/UsageEventListener.js';
+import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
+import { UsageEventSchema } from '../../../framework/schemas/UsageEventSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
 import { log } from 'console';
 
@@ -20,6 +22,19 @@ describe('gateway: usage events published to RabbitMQ', () => {
   });
 
   describe('answered questions', () => {
+    it('publishes the usage event in the agreed format (R5.1)', async () => {
+      const requestId = DataFactory.requestId();
+
+      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion(), {
+        headers: { 'x-request-id': requestId },
+      });
+      const events = await usageEvents.waitForEventsOfRequest(requestId);
+
+      expect(response.status).toBe(200);
+      expect(events).toHaveLength(1);
+      expectToMatchSchema(UsageEventSchema, events[0]);
+    });
+
     it('publishes one usage event per answer, with the customer, the model and the token counts of the answer (R5.1)', async () => {
       const requestId = DataFactory.requestId(); // to find this question's event among all others
 
@@ -35,6 +50,7 @@ describe('gateway: usage events published to RabbitMQ', () => {
       expect(events[0]).toMatchObject({
         org_id: customer.orgId,
         credential_type: 'api_key',
+        credential_id: customer.apiKeyId,
         model: question.model,
         prompt_tokens: response.data.usage.prompt_tokens,
         completion_tokens: response.data.usage.completion_tokens,
