@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
-import { expectedCostMicroUsd } from '../../../framework/data/pricing.js';
+import { expectedCostMicroUsd, sum } from '../../../framework/data/pricing.js';
 import { sharedDeadLetterListener, type DeadLetterListener } from '../../../framework/helpers/DeadLetterListener.js';
 import { sharedUsageEventPublisher, type UsageEventPublisher } from '../../../framework/helpers/UsageEventPublisher.js';
 import { sleep } from '../../../framework/helpers/clock.js';
@@ -40,6 +40,7 @@ describe('billing-service: usage events from RabbitMQ', () => {
         prompt_tokens: 7,
         completion_tokens: 6,
         total_tokens: 13,
+        stream: false,
       });
 
       await usageEvents.sendToBillingQueue(publishedEvent);
@@ -100,10 +101,12 @@ describe('billing-service: usage events from RabbitMQ', () => {
     // R5.3 rounds the cost of each event, and R5.4 adds those up. The token counts are chosen so the sum of
     // the rounded costs (3 + 4 + 2 = 9) differs from rounding the summed tokens once (40 tokens: 8).
     it("adds every question to the customer's daily summary for its model: number of questions, tokens and cost (R5.3, R5.4)", async () => {
-      const smallModelEvents = [13, 20, 7].map((totalTokens) =>
+      const smallModelTokenCounts = [13, 20, 7];
+      const largeModelTokenCount = 9; // unlike any fb-small count
+      const smallModelEvents = smallModelTokenCounts.map((totalTokens) =>
         DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-small', total_tokens: totalTokens }),
       );
-      const largeModelEvent = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-large', total_tokens: 9 });
+      const largeModelEvent = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-large', total_tokens: largeModelTokenCount });
       const allEvents = [...smallModelEvents, largeModelEvent];
       const day = allEvents[0].created_at.slice(0, 10); // the events' UTC day
 
@@ -113,14 +116,14 @@ describe('billing-service: usage events from RabbitMQ', () => {
       const largeModelDailySummary = await postgresUsage.findDailyUsage(customer.orgId, day, 'fb-large');
 
       expect(smallModelDailySummary).toEqual({
-        request_count: 3,
-        total_tokens: 13 + 20 + 7,
-        cost_micro_usd: expectedCostMicroUsd('fb-small', 13) + expectedCostMicroUsd('fb-small', 20) + expectedCostMicroUsd('fb-small', 7),
+        request_count: smallModelTokenCounts.length,
+        total_tokens: sum(smallModelTokenCounts),
+        cost_micro_usd: sum(smallModelTokenCounts.map((tokens) => expectedCostMicroUsd('fb-small', tokens))),
       });
       expect(largeModelDailySummary).toEqual({
         request_count: 1,
-        total_tokens: 9,
-        cost_micro_usd: expectedCostMicroUsd('fb-large', 9),
+        total_tokens: largeModelTokenCount,
+        cost_micro_usd: expectedCostMicroUsd('fb-large', largeModelTokenCount),
       });
     });
 

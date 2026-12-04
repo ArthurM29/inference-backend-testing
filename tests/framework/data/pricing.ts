@@ -5,3 +5,7 @@ export const PRICE_PER_THOUSAND_TOKENS_MICRO_USD = { 'fb-small': 200, 'fb-large'
 export function expectedCostMicroUsd(model: keyof typeof PRICE_PER_THOUSAND_TOKENS_MICRO_USD, totalTokens: number): number {
   return Math.ceil((totalTokens * PRICE_PER_THOUSAND_TOKENS_MICRO_USD[model]) / 1000);
 }
+
+export function sum(numbers: number[]): number {
+  return numbers.reduce((total, number) => total + number, 0);
+}
