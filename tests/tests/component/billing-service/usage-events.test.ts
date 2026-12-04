@@ -97,6 +97,33 @@ describe('billing-service: usage events from RabbitMQ', () => {
       ]);
     });
 
+    // R5.3 rounds the cost of each event, and R5.4 adds those up. The token counts are chosen so the sum of
+    // the rounded costs (3 + 4 + 2 = 9) differs from rounding the summed tokens once (40 tokens: 8).
+    it("adds every question to the customer's daily summary for its model: number of questions, tokens and cost (R5.3, R5.4)", async () => {
+      const smallModelEvents = [13, 20, 7].map((totalTokens) =>
+        DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-small', total_tokens: totalTokens }),
+      );
+      const largeModelEvent = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-large', total_tokens: 9 });
+      const allEvents = [...smallModelEvents, largeModelEvent];
+      const day = allEvents[0].created_at.slice(0, 10); // the events' UTC day
+
+      for (const event of allEvents) await usageEvents.sendToBillingQueue(event);
+      for (const event of allEvents) await postgresUsage.waitForUsageRecords(event.event_id);
+      const smallModelDailySummary = await postgresUsage.findDailyUsage(customer.orgId, day, 'fb-small');
+      const largeModelDailySummary = await postgresUsage.findDailyUsage(customer.orgId, day, 'fb-large');
+
+      expect(smallModelDailySummary).toEqual({
+        request_count: 3,
+        total_tokens: 13 + 20 + 7,
+        cost_micro_usd: expectedCostMicroUsd('fb-small', 13) + expectedCostMicroUsd('fb-small', 20) + expectedCostMicroUsd('fb-small', 7),
+      });
+      expect(largeModelDailySummary).toEqual({
+        request_count: 1,
+        total_tokens: 9,
+        cost_micro_usd: expectedCostMicroUsd('fb-large', 9),
+      });
+    });
+
     // RabbitMQ delivers at least once: if billing saves a record but crashes before confirming it, the same
     // event arrives again. Billing must skip it by event_id, in the record and in the daily total, which it
     // updates in the same step, or the customer pays twice.
