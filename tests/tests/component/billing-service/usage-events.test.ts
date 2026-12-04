@@ -24,109 +24,113 @@ describe('billing-service: usage events from RabbitMQ', () => {
     customer = await new AdminService().createCustomer();
   });
 
-  // 13 tokens gives a fraction for both prices, so rounding up is checked for both.
-  it.each([
-    { model: 'fb-small' as const }, // 13 × 200 ÷ 1,000 = 2.6, rounded up to 3
-    { model: 'fb-large' as const }, // 13 × 1,500 ÷ 1,000 = 19.5, rounded up to 20
-  ])('saves one usage record per event, with the cost of $model rounded up to a whole micro-USD (R5.1, R5.3)', async ({ model }) => {
-    const publishedEvent = DataFactory.usageEvent({
-      org_id: customer.orgId,
-      credential_id: customer.apiKeyId,
-      model,
-      prompt_tokens: 7,
-      completion_tokens: 6,
-      total_tokens: 13,
-    });
-
-    await usageEvents.sendToBillingQueue(publishedEvent);
-    const records = await postgresUsage.waitForUsageRecords(publishedEvent.event_id);
-
-    expect(records).toEqual([
-      {
-        event_id: publishedEvent.event_id,
-        request_id: publishedEvent.request_id,
+  describe('recording', () => {
+    // 13 tokens gives a fraction for both prices, so rounding up is checked for both.
+    it.each([
+      { model: 'fb-small' as const }, // 13 × 200 ÷ 1,000 = 2.6, rounded up to 3
+      { model: 'fb-large' as const }, // 13 × 1,500 ÷ 1,000 = 19.5, rounded up to 20
+    ])('saves one usage record per event, with the cost of $model rounded up to a whole micro-USD (R5.1, R5.3)', async ({ model }) => {
+      const publishedEvent = DataFactory.usageEvent({
         org_id: customer.orgId,
-        credential_type: 'api_key',
         credential_id: customer.apiKeyId,
         model,
         prompt_tokens: 7,
         completion_tokens: 6,
         total_tokens: 13,
-        cost_micro_usd: expectedCostMicroUsd(model, publishedEvent.total_tokens),
-        stream: false,
-        created_at: new Date(publishedEvent.created_at),
-      },
-    ]);
+      });
+
+      await usageEvents.sendToBillingQueue(publishedEvent);
+      const records = await postgresUsage.waitForUsageRecords(publishedEvent.event_id);
+
+      expect(records).toEqual([
+        {
+          event_id: publishedEvent.event_id,
+          request_id: publishedEvent.request_id,
+          org_id: customer.orgId,
+          credential_type: 'api_key',
+          credential_id: customer.apiKeyId,
+          model,
+          prompt_tokens: 7,
+          completion_tokens: 6,
+          total_tokens: 13,
+          cost_micro_usd: expectedCostMicroUsd(model, publishedEvent.total_tokens),
+          stream: false,
+          created_at: new Date(publishedEvent.created_at),
+        },
+      ]);
+    });
+
+    // RabbitMQ delivers at least once: if billing saves a record but crashes before confirming it, the same
+    // event arrives again. Billing must skip it by event_id, in the record and in the daily total, which it
+    // updates in the same step, or the customer pays twice.
+    it('records an event delivered twice only once, in the usage records and in the daily total (R5.4, R5.5)', async () => {
+      const billing = new BillingService();
+      const publishedEvent = DataFactory.usageEvent({
+        org_id: customer.orgId,
+        credential_id: customer.apiKeyId,
+        model: 'fb-small',
+        total_tokens: 13,
+      });
+      const day = publishedEvent.created_at.slice(0, 10); // the event's UTC day
+      // billing has one duplicate counter for all events, from every test and customer. Only this test
+      // sends duplicates, so an increase means billing has skipped ours.
+      // TODO: a new test sending duplicates in parallel would make this flaky. Wait for a per-event signal
+      // instead: billing's "duplicate event skipped" log line with our event_id, or (better) a per-event
+      // outcome record in Postgres, to request from the developers.
+      const duplicatesSkippedBefore = await billing.countDuplicatesSkipped();
+
+      await usageEvents.sendToBillingQueue(publishedEvent);
+      await usageEvents.sendToBillingQueue(publishedEvent); // the same event again, as a redelivery looks to billing
+      await billing.waitUntilDuplicatesSkippedExceed(duplicatesSkippedBefore);
+      const records = await postgresUsage.findUsageRecordsByEventId(publishedEvent.event_id);
+      const dailyUsage = await postgresUsage.findDailyUsage(customer.orgId, day, 'fb-small');
+
+      expect(records).toHaveLength(1);
+      expect(dailyUsage).toEqual({
+        request_count: 1,
+        total_tokens: 13,
+        cost_micro_usd: expectedCostMicroUsd('fb-small', publishedEvent.total_tokens),
+      });
+    });
   });
 
-  // RabbitMQ delivers at least once: if billing saves a record but crashes before confirming it, the same
-  // event arrives again. Billing must skip it by event_id, in the record and in the daily total, which it
-  // updates in the same step, or the customer pays twice.
-  it('records an event delivered twice only once, in the usage records and in the daily total (R5.4, R5.5)', async () => {
-    const billing = new BillingService();
-    const publishedEvent = DataFactory.usageEvent({
-      org_id: customer.orgId,
-      credential_id: customer.apiKeyId,
-      model: 'fb-small',
-      total_tokens: 13,
-    });
-    const day = publishedEvent.created_at.slice(0, 10); // the event's UTC day
-    // billing has one duplicate counter for all events, from every test and customer. Only this test
-    // sends duplicates, so an increase means billing has skipped ours.
-    // TODO: a new test sending duplicates in parallel would make this flaky. Wait for a per-event signal
-    // instead: billing's "duplicate event skipped" log line with our event_id, or (better) a per-event
-    // outcome record in Postgres, to request from the developers.
-    const duplicatesSkippedBefore = await billing.countDuplicatesSkipped();
-
-    await usageEvents.sendToBillingQueue(publishedEvent);
-    await usageEvents.sendToBillingQueue(publishedEvent); // the same event again, as a redelivery looks to billing
-    await billing.waitUntilDuplicatesSkippedExceed(duplicatesSkippedBefore);
-    const records = await postgresUsage.findUsageRecordsByEventId(publishedEvent.event_id);
-    const dailyUsage = await postgresUsage.findDailyUsage(customer.orgId, day, 'fb-small');
-
-    expect(records).toHaveLength(1);
-    expect(dailyUsage).toEqual({
-      request_count: 1,
-      total_tokens: 13,
-      cost_micro_usd: expectedCostMicroUsd('fb-small', publishedEvent.total_tokens),
-    });
-  });
-
-  // An event billing can't use must not block the queue or be retried forever: billing moves it to the
-  // dead-letter queue (usage.dead), unchanged and with the reason, for someone to inspect, and goes on with the next one.
-  it.each([
-    { problem: 'the message is not JSON', content: () => 'not json', errorReason: 'body is not valid JSON' },
-    {
-      problem: 'org_id is missing',
-      errorReason: 'schema: org_id Required',
-      content: (customer: Customer) => {
-        const { org_id: _orgId, ...eventWithoutOrganization } = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId });
-        return JSON.stringify(eventWithoutOrganization);
+  describe('permanent errors', () => {
+    // An event billing can't use must not block the queue or be retried forever: billing moves it to the
+    // dead-letter queue (usage.dead), unchanged and with the reason, for someone to inspect, and goes on with the next one.
+    it.each([
+      { problem: 'the message is not JSON', content: () => 'not json', errorReason: 'body is not valid JSON' },
+      {
+        problem: 'org_id is missing',
+        errorReason: 'schema: org_id Required',
+        content: (customer: Customer) => {
+          const { org_id: _orgId, ...eventWithoutOrganization } = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId });
+          return JSON.stringify(eventWithoutOrganization);
+        },
       },
-    },
-    {
-      problem: 'the model is unknown',
-      errorReason: 'unknown model fb-unknown',
-      content: (customer: Customer) =>
-        JSON.stringify(DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-unknown' })),
-    },
-  ])('moves the event to the dead-letter queue without blocking the events after it, when $problem (R5.10)', async ({ content, errorReason }) => {
-    const brokenMessageId = DataFactory.requestId();
-    const brokenContent = content(customer);
-    const eventAfterTheBrokenOne = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId });
+      {
+        problem: 'the model is unknown',
+        errorReason: 'unknown model fb-unknown',
+        content: (customer: Customer) =>
+          JSON.stringify(DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-unknown' })),
+      },
+    ])('moves the event to the dead-letter queue without retrying it or blocking the events after it, when $problem (R5.10)', async ({ content, errorReason }) => {
+      const brokenMessageId = DataFactory.requestId();
+      const brokenContent = content(customer);
+      const eventAfterTheBrokenOne = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId });
 
-    await usageEvents.sendRawMessageToBillingQueue(brokenContent, brokenMessageId);
-    await usageEvents.sendToBillingQueue(eventAfterTheBrokenOne);
-    const deadLettered = await deadLetters.waitForMessage(brokenMessageId);
-    const recordsOfEventAfterTheBrokenOne = await postgresUsage.waitForUsageRecords(eventAfterTheBrokenOne.event_id);
+      await usageEvents.sendRawMessageToBillingQueue(brokenContent, brokenMessageId);
+      await usageEvents.sendToBillingQueue(eventAfterTheBrokenOne);
+      const deadLettered = await deadLetters.waitForMessage(brokenMessageId);
+      const recordsOfEventAfterTheBrokenOne = await postgresUsage.waitForUsageRecords(eventAfterTheBrokenOne.event_id);
     
-    expect(deadLettered).toEqual({
-      messageId: brokenMessageId,
-      content: brokenContent,
-      errorReason,
-      errorService: 'billing-service',
-      originalQueue: 'usage.events',
+      expect(deadLettered).toEqual({
+        messageId: brokenMessageId,
+        content: brokenContent,
+        errorReason,
+        errorService: 'billing-service',
+        originalQueue: 'usage.events',
+      });
+      expect(recordsOfEventAfterTheBrokenOne, 'billing carries on after a broken event').toHaveLength(1);
     });
-    expect(recordsOfEventAfterTheBrokenOne, 'billing carries on after a broken event').toHaveLength(1);
   });
 });

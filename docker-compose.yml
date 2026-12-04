@@ -109,6 +109,7 @@ services:
       <<: *app-env
       PORT: "8083"
       CONSUMER_DELAY_MS: ${CONSUMER_DELAY_MS:-0}
+      RETRY_DELAYS_MS: ${RETRY_DELAYS_MS:-1000,5000,15000}
     ports: ["8083:8083"]
     healthcheck: *hc
 

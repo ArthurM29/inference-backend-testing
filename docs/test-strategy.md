@@ -225,4 +225,5 @@ Where testing stands, kept up to date as tests are added. The generated traceabi
 - R3.1: say "exactly these models", so an extra model is a defect.
 - R3.2: list `model` as required (the gateway already rejects it when missing).
 - R3.6: should `stream_options` without `stream: true` be rejected (OpenAI returns 400) or ignored (the gateway's behaviour)?
+- R5.10: "retried up to 3 times" is read as 1 attempt + 3 retries (4 attempts in total), with growing pauses (1 s, 5 s, 15 s). Confirm the count and whether pauses are wanted.
 - R5.9 covers billing being down, not RabbitMQ. When the broker is down, should questions still be answered (losing or delaying their billing) or refused? If answered, how quickly must the missing usage be recovered?

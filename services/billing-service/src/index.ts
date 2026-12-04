@@ -8,7 +8,12 @@ import {
 
 const PORT = envInt('PORT', 8083);
 const CONSUMER_DELAY_MS = envInt('CONSUMER_DELAY_MS', 0);
-const MAX_ATTEMPTS = 3;
+// R5.10: an event that fails to save is retried up to 3 times (so up to 4 attempts), then set aside.
+// Each retry waits longer, so a short outage (e.g. a Postgres restart) can pass before the next try.
+// One delay per retry, in ms; configurable so tests can use short delays.
+const RETRY_DELAYS_MS = (process.env.RETRY_DELAYS_MS ?? '1000,5000,15000').split(',').map(Number);
+// Named after the delay, because a queue's delay can't be changed once created: other delays get other queues.
+const retryQueue = (delayMs: number) => `${USAGE_QUEUE}.retry.${delayMs}ms`;
 
 const UsageEvent = z.object({
   event_id: z.string().uuid(),
@@ -28,7 +33,6 @@ type UsageEvent = z.infer<typeof UsageEvent>;
 class InvalidMessage extends Error {}
 
 const stats = { processed: 0, duplicates_skipped: 0, dead_lettered: 0, retries: 0 };
-const attempts = new Map<string, number>();
 
 const pool = createPool();
 const app = createServer('billing-service');
@@ -106,6 +110,25 @@ async function deadLetter(ch: ConfirmChannel, msg: ConsumeMessage, reason: strin
   }
 }
 
+// Puts a copy in the waiting queue for this retry's delay. That queue holds it for the delay, then
+// RabbitMQ moves it back to billing's queue (x-message-ttl + dead-lettering). Acks the original only once
+// RabbitMQ has confirmed the copy; if that fails, puts the original straight back instead.
+async function retryLater(ch: ConfirmChannel, msg: ConsumeMessage, retry: number, error: string) {
+  try {
+    ch.sendToQueue(retryQueue(RETRY_DELAYS_MS[retry - 1]), msg.content, {
+      persistent: true,
+      contentType: msg.properties.contentType,
+      messageId: msg.properties.messageId,
+      headers: { ...msg.properties.headers, 'x-retries': retry, 'x-last-error': error },
+    });
+    await ch.waitForConfirms();
+    ch.ack(msg);
+  } catch (err) {
+    log.error({ message_id: msg.properties.messageId, err: (err as Error).message }, 'could not schedule retry; requeueing');
+    ch.nack(msg, false, true);
+  }
+}
+
 async function handle(ch: ConfirmChannel, msg: ConsumeMessage) {
   inFlight++;
   const key = msg.properties.messageId ?? `tag:${msg.fields.deliveryTag}`;
@@ -115,7 +138,6 @@ async function handle(ch: ConfirmChannel, msg: ConsumeMessage) {
     const msgLog = log.child({ request_id: ev.request_id, event_id: ev.event_id });
     const isNew = await record(ev);
     ch.ack(msg);
-    attempts.delete(key);
     if (isNew) {
       stats.processed++;
       msgLog.info({ org_id: ev.org_id, model: ev.model, total_tokens: ev.total_tokens }, 'usage recorded');
@@ -130,17 +152,17 @@ async function handle(ch: ConfirmChannel, msg: ConsumeMessage) {
       await deadLetter(ch, msg, err.message);
       return;
     }
-    const n = (attempts.get(key) ?? 0) + 1;
-    attempts.set(key, n);
-    if (n >= MAX_ATTEMPTS) {
-      attempts.delete(key);
+    // The retry count travels with the message, so it survives a billing restart and is shared by all instances.
+    const retriesSoFar = Number(msg.properties.headers?.['x-retries'] ?? 0);
+    const attempt = retriesSoFar + 1;
+    if (retriesSoFar >= RETRY_DELAYS_MS.length) {
       stats.dead_lettered++;
-      log.error({ message_id: key, attempt: n, err: (err as Error).message }, 'giving up after retries; dead-lettered');
-      await deadLetter(ch, msg, `failed after ${n} attempts: ${(err as Error).message}`);
+      log.error({ message_id: key, attempt, err: (err as Error).message }, 'giving up after retries; dead-lettered');
+      await deadLetter(ch, msg, `failed after ${attempt} attempts: ${(err as Error).message}`);
     } else {
       stats.retries++;
-      log.warn({ message_id: key, attempt: n, err: (err as Error).message }, 'processing failed; requeueing');
-      ch.nack(msg, false, true);
+      log.warn({ message_id: key, attempt, retry_in_ms: RETRY_DELAYS_MS[retriesSoFar], err: (err as Error).message }, 'processing failed; retrying later');
+      await retryLater(ch, msg, retriesSoFar + 1, (err as Error).message);
     }
   } finally {
     inFlight--;
@@ -165,6 +187,14 @@ async function connect() {
   await ch.bindQueue(DEAD_QUEUE, DLX_EXCHANGE, '');
   await ch.assertQueue(USAGE_QUEUE, { durable: true, arguments: { 'x-dead-letter-exchange': DLX_EXCHANGE } });
   await ch.bindQueue(USAGE_QUEUE, USAGE_EXCHANGE, USAGE_ROUTING_KEY);
+  // One waiting queue per retry, each with its own delay. Separate queues, because RabbitMQ only expires
+  // the message at the front of a queue: in one shared queue, a long wait would hold up shorter ones.
+  for (const delayMs of new Set(RETRY_DELAYS_MS)) {
+    await ch.assertQueue(retryQueue(delayMs), {
+      durable: true,
+      arguments: { 'x-message-ttl': delayMs, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': USAGE_QUEUE },
+    });
+  }
   await ch.prefetch(10);
   const { consumerTag: tag } = await ch.consume(USAGE_QUEUE, (msg) => { if (msg) void handle(ch, msg); });
   conn = c;
