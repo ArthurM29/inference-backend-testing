@@ -23,14 +23,18 @@ describe('billing-service: usage events from RabbitMQ', () => {
     customer = await new AdminService().createCustomer();
   });
 
-  it('saves one usage record per event, with the cost rounded up to a whole micro-USD (R5.1, R5.3)', async () => {
+  // 13 tokens gives a fraction for both prices, so rounding up is checked for both.
+  it.each([
+    { model: 'fb-small' as const }, // 13 × 200 ÷ 1,000 = 2.6, rounded up to 3
+    { model: 'fb-large' as const }, // 13 × 1,500 ÷ 1,000 = 19.5, rounded up to 20
+  ])('saves one usage record per event, with the cost of $model rounded up to a whole micro-USD (R5.1, R5.3)', async ({ model }) => {
     const publishedEvent = DataFactory.usageEvent({
       org_id: customer.orgId,
       credential_id: customer.apiKeyId,
-      model: 'fb-small',
+      model,
       prompt_tokens: 7,
       completion_tokens: 6,
-      total_tokens: 13, // chosen so the cost has a fraction: 2.6
+      total_tokens: 13,
     });
 
     await usageEvents.publish(publishedEvent);
@@ -46,11 +50,11 @@ describe('billing-service: usage events from RabbitMQ', () => {
         org_id: customer.orgId,
         credential_type: 'api_key',
         credential_id: customer.apiKeyId,
-        model: 'fb-small',
+        model,
         prompt_tokens: 7,
         completion_tokens: 6,
         total_tokens: 13,
-        cost_micro_usd: expectedCostMicroUsd('fb-small', publishedEvent.total_tokens),
+        cost_micro_usd: expectedCostMicroUsd(model, publishedEvent.total_tokens),
         stream: false,
         created_at: new Date(publishedEvent.created_at),
       },
