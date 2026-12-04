@@ -63,6 +63,40 @@ describe('billing-service: usage events from RabbitMQ', () => {
       ]);
     });
 
+    // A streamed answer is billed from one usage event sent after the stream ends, like any other answer.
+    // Billing only saves the flag; the cost is the same.
+    it('saves one usage record for a streamed answer, with every field and the usual cost (R5.1, R5.3)', async () => {
+      const publishedEvent = DataFactory.usageEvent({
+        org_id: customer.orgId,
+        credential_id: customer.apiKeyId,
+        model: 'fb-small',
+        prompt_tokens: 7,
+        completion_tokens: 6,
+        total_tokens: 13,
+        stream: true,
+      });
+
+      await usageEvents.sendToBillingQueue(publishedEvent);
+      const records = await postgresUsage.waitForUsageRecords(publishedEvent.event_id);
+
+      expect(records).toEqual([
+        {
+          event_id: publishedEvent.event_id,
+          request_id: publishedEvent.request_id,
+          org_id: customer.orgId,
+          credential_type: 'api_key',
+          credential_id: customer.apiKeyId,
+          model: 'fb-small',
+          prompt_tokens: 7,
+          completion_tokens: 6,
+          total_tokens: 13,
+          cost_micro_usd: expectedCostMicroUsd('fb-small', publishedEvent.total_tokens),
+          stream: true,
+          created_at: new Date(publishedEvent.created_at),
+        },
+      ]);
+    });
+
     // RabbitMQ delivers at least once: if billing saves a record but crashes before confirming it, the same
     // event arrives again. Billing must skip it by event_id, in the record and in the daily total, which it
     // updates in the same step, or the customer pays twice.
