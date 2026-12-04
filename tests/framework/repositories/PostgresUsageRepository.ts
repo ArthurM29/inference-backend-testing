@@ -16,6 +16,13 @@ export interface UsageRecordRow {
   created_at: Date;
 }
 
+// One organization's total for one model on one UTC day, kept up to date by billing-service (R5.4).
+export interface DailyUsageRow {
+  request_count: number;
+  total_tokens: number;
+  cost_micro_usd: number;
+}
+
 export class PostgresUsageRepository {
   constructor(private readonly db: DbHelper = sharedDb()) {}
 
@@ -27,5 +34,15 @@ export class PostgresUsageRepository {
        from usage_records where event_id = $1`,
       [eventId],
     );
+  }
+
+  // The daily total for one organization, UTC day (YYYY-MM-DD) and model, or null if nothing was billed yet.
+  async findDailyUsage(orgId: string, day: string, model: string): Promise<DailyUsageRow | null> {
+    const rows = await this.db.query<DailyUsageRow>(
+      `select request_count, total_tokens::int as total_tokens, cost_micro_usd::int as cost_micro_usd
+       from daily_usage where org_id = $1 and day = $2 and model = $3`,
+      [orgId, day, model],
+    );
+    return rows[0] ?? null;
   }
 }
