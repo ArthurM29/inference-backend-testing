@@ -39,11 +39,11 @@ export class PostgresUsageRepository {
 
   // Waits until billing has saved the usage records of one event (it does so shortly after the event
   // is published), and returns them. Fails if none appear in time.
-  async waitForUsageRecords(eventId: string): Promise<UsageRecordRow[]> {
+  async waitForUsageRecords(eventId: string, { timeoutMs = 5000 } = {}): Promise<UsageRecordRow[]> {
     return waitUntilFound(`usage records of event ${eventId}`, async () => {
       const records = await this.findUsageRecordsByEventId(eventId);
       return records.length > 0 ? records : null;
-    });
+    }, { timeoutMs });
   }
 
   // The daily total for one organization, UTC day (YYYY-MM-DD) and model, or null if nothing was billed yet.

@@ -1,8 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { expectedCostMicroUsd } from '../../../framework/data/pricing.js';
 import { sharedDeadLetterListener, type DeadLetterListener } from '../../../framework/helpers/DeadLetterListener.js';
 import { sharedUsageEventPublisher, type UsageEventPublisher } from '../../../framework/helpers/UsageEventPublisher.js';
+import { sleep } from '../../../framework/helpers/clock.js';
+import { PostgresOrganizationRepository } from '../../../framework/repositories/PostgresOrganizationRepository.js';
 import { PostgresUsageRepository } from '../../../framework/repositories/PostgresUsageRepository.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
 import { BillingService } from '../../../framework/services/BillingService.js';
@@ -131,6 +134,41 @@ describe('billing-service: usage events from RabbitMQ', () => {
         originalQueue: 'usage.events',
       });
       expect(recordsOfEventAfterTheBrokenOne, 'billing carries on after a broken event').toHaveLength(1);
+    });
+  });
+
+  // A transient error is one that can go away, so billing retries it: 1 s, 5 s and 15 s later (R5.10).
+  // Caused here with an event for an organization that doesn't exist yet: the database rejects it, and
+  // billing doesn't count that as permanent. The test chooses the organization's id, so it can create it later.
+  describe('transient errors', () => {
+    it('records the event on a retry once the error has gone away (R5.10)', async () => {
+      const organizationId = randomUUID();
+      const publishedEvent = DataFactory.usageEvent({ org_id: organizationId, credential_id: customer.apiKeyId });
+
+      const publishedAt = Date.now();
+      await usageEvents.sendToBillingQueue(publishedEvent);
+      await sleep(500); // the first attempt fails within milliseconds; the first retry comes after 1 s
+      await new PostgresOrganizationRepository().insertOrganization(organizationId, `test-org-${organizationId}`);
+      const records = await postgresUsage.waitForUsageRecords(publishedEvent.event_id, { timeoutMs: 10_000 });
+      const recordedAfterMs = Date.now() - publishedAt;
+
+      expect(records).toHaveLength(1);
+      expect(recordedAfterMs, 'recorded by the first retry, not the first attempt').toBeGreaterThanOrEqual(1000);
+    });
+
+    it('moves the event to the dead-letter queue after 4 attempts when the error never goes away (R5.10)', { timeout: 40_000 }, async () => {
+      const publishedEvent = DataFactory.usageEvent({ org_id: randomUUID(), credential_id: customer.apiKeyId }); // never created
+
+      const publishedAt = Date.now();
+      await usageEvents.sendToBillingQueue(publishedEvent);
+      const deadLettered = await deadLetters.waitForMessage(publishedEvent.event_id, { timeoutMs: 30_000 });
+      const deadLetteredAfterMs = Date.now() - publishedAt;
+
+      expect(deadLettered).toMatchObject({
+        messageId: publishedEvent.event_id,
+        errorReason: 'failed after 4 attempts: insert or update on table "usage_records" violates foreign key constraint "usage_records_org_id_fkey"',
+      });
+      expect(deadLetteredAfterMs, 'after all three pauses: 1 s + 5 s + 15 s').toBeGreaterThanOrEqual(21_000);
     });
   });
 });
