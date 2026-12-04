@@ -1,5 +1,5 @@
 // Consumes usage events → usage_records + daily_usage, exactly once per event_id.
-import type { Channel, ConsumeMessage } from 'amqplib';
+import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { z } from 'zod';
 import {
   createServer, start, createPool, withTx, readiness, envInt, connectRabbit, costMicroUsd,
@@ -35,7 +35,7 @@ const app = createServer('billing-service');
 const log = app.log;
 
 let conn: RabbitConnection | null = null;
-let channel: Channel | null = null;
+let channel: ConfirmChannel | null = null;
 let consumerTag: string | null = null;
 let inFlight = 0;
 
@@ -81,7 +81,32 @@ async function record(ev: UsageEvent): Promise<boolean> {
   });
 }
 
-async function handle(ch: Channel, msg: ConsumeMessage) {
+// Sets a message aside in the dead-letter queue with the reason attached as headers, so whoever inspects
+// usage.dead sees why without searching the logs. Publishes the copy first and acks the original only once
+// RabbitMQ has confirmed the copy; if that fails, rejects it, so RabbitMQ dead-letters it without a reason.
+async function deadLetter(ch: ConfirmChannel, msg: ConsumeMessage, reason: string) {
+  try {
+    ch.publish(DLX_EXCHANGE, '', msg.content, {
+      persistent: true,
+      contentType: msg.properties.contentType,
+      messageId: msg.properties.messageId,
+      headers: {
+        ...msg.properties.headers,
+        'x-error-reason': reason,
+        'x-error-service': 'billing-service',
+        'x-failed-at': new Date().toISOString(),
+        'x-original-queue': USAGE_QUEUE,
+      },
+    });
+    await ch.waitForConfirms();
+    ch.ack(msg);
+  } catch (err) {
+    log.error({ message_id: msg.properties.messageId, err: (err as Error).message }, 'could not publish to dead-letter queue; rejecting instead');
+    ch.nack(msg, false, false);
+  }
+}
+
+async function handle(ch: ConfirmChannel, msg: ConsumeMessage) {
   inFlight++;
   const key = msg.properties.messageId ?? `tag:${msg.fields.deliveryTag}`;
   try {
@@ -102,7 +127,7 @@ async function handle(ch: Channel, msg: ConsumeMessage) {
     if (err instanceof InvalidMessage) {
       stats.dead_lettered++;
       log.warn({ message_id: key, reason: err.message }, 'invalid message dead-lettered');
-      ch.nack(msg, false, false);
+      await deadLetter(ch, msg, err.message);
       return;
     }
     const n = (attempts.get(key) ?? 0) + 1;
@@ -111,7 +136,7 @@ async function handle(ch: Channel, msg: ConsumeMessage) {
       attempts.delete(key);
       stats.dead_lettered++;
       log.error({ message_id: key, attempt: n, err: (err as Error).message }, 'giving up after retries; dead-lettered');
-      ch.nack(msg, false, false);
+      await deadLetter(ch, msg, `failed after ${n} attempts: ${(err as Error).message}`);
     } else {
       stats.retries++;
       log.warn({ message_id: key, attempt: n, err: (err as Error).message }, 'processing failed; requeueing');
@@ -133,7 +158,7 @@ async function connect() {
       setTimeout(() => connect().catch((err) => log.error({ err: err.message }, 'reconnect failed')), 2000);
     }
   });
-  const ch = await c.createChannel();
+  const ch = await c.createConfirmChannel();
   await ch.assertExchange(USAGE_EXCHANGE, 'topic', { durable: true });
   await ch.assertExchange(DLX_EXCHANGE, 'fanout', { durable: true });
   await ch.assertQueue(DEAD_QUEUE, { durable: true });

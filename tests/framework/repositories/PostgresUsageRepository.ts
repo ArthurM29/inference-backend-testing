@@ -1,3 +1,4 @@
+import { waitUntilFound } from '../helpers/clock.js';
 import { sharedDb, type DbHelper } from '../helpers/DbHelper.js';
 
 // The usage records billing-service writes to Postgres: one per billed question.
@@ -34,6 +35,15 @@ export class PostgresUsageRepository {
        from usage_records where event_id = $1`,
       [eventId],
     );
+  }
+
+  // Waits until billing has saved the usage records of one event (it does so shortly after the event
+  // is published), and returns them. Fails if none appear in time.
+  async waitForUsageRecords(eventId: string): Promise<UsageRecordRow[]> {
+    return waitUntilFound(`usage records of event ${eventId}`, async () => {
+      const records = await this.findUsageRecordsByEventId(eventId);
+      return records.length > 0 ? records : null;
+    });
   }
 
   // The daily total for one organization, UTC day (YYYY-MM-DD) and model, or null if nothing was billed yet.

@@ -1,22 +1,23 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { expectedCostMicroUsd } from '../../../framework/data/pricing.js';
-import { waitUntilFound } from '../../../framework/helpers/clock.js';
+import { sharedDeadLetterListener, type DeadLetterListener } from '../../../framework/helpers/DeadLetterListener.js';
 import { sharedUsageEventPublisher, type UsageEventPublisher } from '../../../framework/helpers/UsageEventPublisher.js';
 import { PostgresUsageRepository } from '../../../framework/repositories/PostgresUsageRepository.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
 import { BillingService } from '../../../framework/services/BillingService.js';
-import { log } from 'console';
 
-// billing-service has no API for billing: its entry point is the RabbitMQ queue. These tests publish
-// usage events themselves, playing the gateway, and check what billing saves in Postgres.
+// billing-service has no API for billing: its entry point is the RabbitMQ queue. These tests send
+// usage events straight into that queue, playing the gateway, and check what billing saves in Postgres.
 describe('billing-service: usage events from RabbitMQ', () => {
   let customer: Customer;
   let usageEvents: UsageEventPublisher;
+  let deadLetters: DeadLetterListener;
   const postgresUsage = new PostgresUsageRepository();
 
   beforeAll(async () => {
     usageEvents = await sharedUsageEventPublisher();
+    deadLetters = await sharedDeadLetterListener();
   });
 
   beforeEach(async () => {
@@ -37,11 +38,8 @@ describe('billing-service: usage events from RabbitMQ', () => {
       total_tokens: 13,
     });
 
-    await usageEvents.publish(publishedEvent);
-    const records = await waitUntilFound('usage record', async () => {
-      const found = await postgresUsage.findUsageRecordsByEventId(publishedEvent.event_id);
-      return found.length > 0 ? found : null;
-    });
+    await usageEvents.sendToBillingQueue(publishedEvent);
+    const records = await postgresUsage.waitForUsageRecords(publishedEvent.event_id);
 
     expect(records).toEqual([
       {
@@ -80,8 +78,8 @@ describe('billing-service: usage events from RabbitMQ', () => {
     // outcome record in Postgres, to request from the developers.
     const duplicatesSkippedBefore = await billing.countDuplicatesSkipped();
 
-    await usageEvents.publish(publishedEvent);
-    await usageEvents.publish(publishedEvent); // the same event again, as a redelivery looks to billing
+    await usageEvents.sendToBillingQueue(publishedEvent);
+    await usageEvents.sendToBillingQueue(publishedEvent); // the same event again, as a redelivery looks to billing
     await billing.waitUntilDuplicatesSkippedExceed(duplicatesSkippedBefore);
     const records = await postgresUsage.findUsageRecordsByEventId(publishedEvent.event_id);
     const dailyUsage = await postgresUsage.findDailyUsage(customer.orgId, day, 'fb-small');
@@ -92,5 +90,43 @@ describe('billing-service: usage events from RabbitMQ', () => {
       total_tokens: 13,
       cost_micro_usd: expectedCostMicroUsd('fb-small', publishedEvent.total_tokens),
     });
+  });
+
+  // An event billing can't use must not block the queue or be retried forever: billing moves it to the
+  // dead-letter queue (usage.dead), unchanged and with the reason, for someone to inspect, and goes on with the next one.
+  it.each([
+    { problem: 'the message is not JSON', content: () => 'not json', errorReason: 'body is not valid JSON' },
+    {
+      problem: 'org_id is missing',
+      errorReason: 'schema: org_id Required',
+      content: (customer: Customer) => {
+        const { org_id: _orgId, ...eventWithoutOrganization } = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId });
+        return JSON.stringify(eventWithoutOrganization);
+      },
+    },
+    {
+      problem: 'the model is unknown',
+      errorReason: 'unknown model fb-unknown',
+      content: (customer: Customer) =>
+        JSON.stringify(DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId, model: 'fb-unknown' })),
+    },
+  ])('moves the event to the dead-letter queue without blocking the events after it, when $problem (R5.10)', async ({ content, errorReason }) => {
+    const brokenMessageId = DataFactory.requestId();
+    const brokenContent = content(customer);
+    const eventAfterTheBrokenOne = DataFactory.usageEvent({ org_id: customer.orgId, credential_id: customer.apiKeyId });
+
+    await usageEvents.sendRawMessageToBillingQueue(brokenContent, brokenMessageId);
+    await usageEvents.sendToBillingQueue(eventAfterTheBrokenOne);
+    const deadLettered = await deadLetters.waitForMessage(brokenMessageId);
+    const recordsOfEventAfterTheBrokenOne = await postgresUsage.waitForUsageRecords(eventAfterTheBrokenOne.event_id);
+    
+    expect(deadLettered).toEqual({
+      messageId: brokenMessageId,
+      content: brokenContent,
+      errorReason,
+      errorService: 'billing-service',
+      originalQueue: 'usage.events',
+    });
+    expect(recordsOfEventAfterTheBrokenOne, 'billing carries on after a broken event').toHaveLength(1);
   });
 });

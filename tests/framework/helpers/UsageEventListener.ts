@@ -45,7 +45,14 @@ export class UsageEventListener {
 
     const listener = new UsageEventListener(connection, channel);
     await channel.consume(queue, (message) => {
-      if (message) listener.received.push(JSON.parse(message.content.toString()) as UsageEvent);
+      if (!message) return;
+      // Other tests publish broken messages on purpose (e.g. billing's dead-letter tests). They aren't
+      // usage events, so they're skipped; throwing here would break this listener for the whole file.
+      try {
+        listener.received.push(JSON.parse(message.content.toString()) as UsageEvent);
+      } catch {
+        // not JSON: not a usage event
+      }
     }, { noAck: true });
     return listener;
   }
