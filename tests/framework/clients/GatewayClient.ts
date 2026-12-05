@@ -53,8 +53,8 @@ export interface ChatCompletionChunk {
 
 // Client for the gateway, acting as one customer (API key or access token).
 export class GatewayClient extends BaseClient {
-  constructor(credential: string) {
-    super(process.env.GATEWAY_URL ?? 'http://localhost:8080', { Authorization: `Bearer ${credential}` });
+  constructor(credential: string, gatewayUrl = process.env.GATEWAY_URL ?? 'http://localhost:8080') {
+    super(gatewayUrl, { Authorization: `Bearer ${credential}` });
   }
 
   listModels(config?: AxiosRequestConfig) {

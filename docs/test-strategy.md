@@ -136,6 +136,38 @@ Contract tests (e.g. Pact) pay off when services are built and released separate
 
 <!-- Tools, what runs on each push / nightly / after deploy, what blocks a merge. -->
 
+### How component tests run: today and target
+
+**Today:** all tests run against the whole stack, started once with Docker Compose. That's acceptable while the services live in one repo and are released together, but component tests aren't truly isolated:
+
+- setup goes through other services (billing tests create their customer through admin-api), so a broken admin-api also fails billing's tests;
+- neighbours are real (the gateway calls the real inference-engine and auth-service), so their bugs show up in the gateway's tests.
+
+**Target, once services are released separately:** each service has its own pipeline, run when its code changes.
+
+| Stage | Runs against | Catches | When |
+|---|---|---|---|
+| Unit | the code, nothing else | logic in single functions | every push |
+| Component | the service started **in the test process**; its storage real, in containers (Testcontainers); neighbouring services faked with **Nock**; test data written straight to its database | the service's own behaviour | every push |
+| Image smoke test | the service's **built container**, started on its own | image problems: a missing setting, a wrong start command, a missing dependency | every push |
+| Integration and E2E | all services deployed together on stage | the services working together; the customer journey | after deployment |
+| Outages | stage, with a dependency stopped | resilience (e.g. RabbitMQ down) | nightly |
+
+Why this split:
+
+- **Storage is real, services are faked.** Databases and brokers are hard to fake faithfully; a faked neighbour keeps its bugs out of this service's pipeline.
+- **In-process, not against the container.** Faster, easy to debug, and Nock only works inside the service's own process. Running every component test against the container would need a network mock server (WireMock) and would be slower.
+- **One smoke test on the image** catches image problems in the pull request, instead of after deployment to stage.
+
+Per service:
+
+| Service | Real (containers) | Faked |
+|---|---|---|
+| gateway | Redis, Postgres, RabbitMQ | inference-engine, auth-service |
+| billing-service | RabbitMQ, Postgres | nothing (setup written straight to Postgres) |
+| admin-api | Postgres, Redis | nothing |
+| auth-service | Postgres, Redis | nothing |
+
 ### Test naming
 
 `describe` names the subject: the service and endpoint, e.g. `gateway: GET /v1/models`. Each `it` states one behaviour in the present tense, without "should":
