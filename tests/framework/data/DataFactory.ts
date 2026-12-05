@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { CreateOrgPayload } from '../clients/AdminClient.js';
 import type { ChatCompletionPayload } from '../clients/GatewayClient.js';
+import type { GenerationPayload } from '../clients/InferenceEngineClient.js';
 import type { UsageEvent } from '../helpers/UsageEventListener.js';
 
 // Builds valid, unique test data. Pass overrides for the fields a test cares about.
@@ -30,6 +31,17 @@ export class DataFactory {
     return {
       model: 'fb-small',
       messages: [{ role: 'user', content: 'What is the capital of France?' }],
+      ...overrides,
+    };
+  }
+
+  // A request to the inference-engine, as the gateway would send it.
+  static generation(overrides: Partial<GenerationPayload> = {}): GenerationPayload {
+    return {
+      model: 'fb-small',
+      messages: [{ role: 'user', content: 'What is the capital of France?' }],
+      max_tokens: 20,
+      stream: false,
       ...overrides,
     };
   }
