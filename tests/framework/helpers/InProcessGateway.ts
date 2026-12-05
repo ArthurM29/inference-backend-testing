@@ -16,6 +16,8 @@ export class InProcessGateway {
 
   static async start(options: InProcessGatewayOptions): Promise<InProcessGateway> {
     process.env.INFERENCE_ENGINE_URL = options.inferenceEngineUrl;
+    // In the test's process the gateway's logs would mix with the test results; LOG_LEVEL=info shows them.
+    process.env.LOG_LEVEL ??= 'silent';
     const gateway = await import('../../../services/gateway/src/app.js');
     // The gateway rejects requests until its Redis connection is open; in production it gets no traffic
     // before it reports ready.

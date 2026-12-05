@@ -279,6 +279,7 @@ Where testing stands, kept up to date as tests are added. The generated traceabi
 | Validation messages are inconsistent: some written by the developers, some zod defaults ("Required", "Number must be greater than or equal to 1"), and only the model limit states the allowed range | gateway | Low priority |
 | "Rate limit of 1 requests per minute exceeded": wrong plural | gateway | Low priority |
 | **Usage is lost when RabbitMQ is unreachable.** The gateway still answers (fails open, as real systems do), but if publishing the usage event fails it only logs an error: the event is never retried, so the question is never billed. Real metering systems close this gap with a producer retry buffer or outbox, a publish-failure metric with an alert, and a regular reconciliation of answered vs. billed requests | gateway | Risk: lost revenue. Shown by `integration/outages/broker-down.test.ts` (`it.fails`) |
+| **A streamed answer given just before the gateway shuts down may never be billed.** For streamed answers the gateway ends the response first and publishes the usage event afterwards (normal answers publish before replying). If the gateway is stopped in that gap, e.g. during a deployment, publishing fails with "channel closed" and the event is lost. Seen in the pipeline logs when a test file stopped its in-process gateway | gateway | Risk: lost revenue. No test yet: the gap is a few milliseconds, so a test would need a way to pause the publish |
 
 ### Open questions for the product owner
 
