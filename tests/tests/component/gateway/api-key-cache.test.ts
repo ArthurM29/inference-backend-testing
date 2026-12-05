@@ -1,22 +1,37 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
+import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js';
 import { ChatCompletionSchema } from '../../../framework/schemas/ChatCompletionSchema.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { PostgresApiKeyRepository } from '../../../framework/repositories/PostgresApiKeyRepository.js';
 import { RedisApiKeyCacheRepository } from '../../../framework/repositories/RedisApiKeyCacheRepository.js';
 import { AdminService } from '../../../framework/services/AdminService.js';
+import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 // The gateway keeps a copy of each API key in Redis for 60 s, so it doesn't ask Postgres on every question.
 // Technical behaviour with no product requirement; source: BUILD_SPEC.md ("Authentication").
 // It matters to customers through revocation: a cancelled key must not keep working from this copy (R7.1).
 describe('gateway: API key cache in Redis', () => {
+  const inferenceEngine = new StubInferenceEngine();
+  let gatewayUnderTest: InProcessGateway;
+
+  beforeAll(async () => {
+    gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
+    inferenceEngine.answers(); // an ordinary answer: "one two", 6 + 2 tokens
+  });
+
+  afterAll(async () => {
+    inferenceEngine.reset();
+    await gatewayUnderTest.stop();
+  });
+
   it('caches the API key with its id and organization for 60 seconds when it is first used', async () => {
     const customer = await new AdminService().createCustomer(); // a new key, never used yet
     const apiKeyCache = new RedisApiKeyCacheRepository();
     const cachedBefore = await apiKeyCache.findByApiKey(customer.apiKey);
 
-    const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion({ max_tokens: 1 }));
+    const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion({ max_tokens: 1 }));
     const cachedAfter = await apiKeyCache.findByApiKey(customer.apiKey);
 
     expect(response.status).toBe(200);
@@ -34,7 +49,7 @@ describe('gateway: API key cache in Redis', () => {
   // revoked tokens live there too.
   it('checks Postgres and caches the API key again when its cached copy has expired', async () => {
     const customer = await new AdminService().createCustomer();
-    const gateway = new GatewayClient(customer.apiKey);
+    const gateway = new GatewayClient(customer.apiKey, gatewayUnderTest.url);
     const question = DataFactory.chatCompletion({ max_tokens: 1 });
     const apiKeyCache = new RedisApiKeyCacheRepository();
 
@@ -60,7 +75,7 @@ describe('gateway: API key cache in Redis', () => {
   // in the database instead of through admin-api) keeps working until the cached copy expires.
   it('accepts the API key from its cached copy, without checking Postgres, until the cached copy is gone', async () => {
     const customer = await new AdminService().createCustomer();
-    const gateway = new GatewayClient(customer.apiKey);
+    const gateway = new GatewayClient(customer.apiKey, gatewayUnderTest.url);
     const question = DataFactory.chatCompletion({ max_tokens: 1 });
     const postgresApiKeys = new PostgresApiKeyRepository();
     const redisApiKeyCache = new RedisApiKeyCacheRepository();

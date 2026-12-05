@@ -59,7 +59,7 @@ Each service is called directly, and the tests check both the response and the d
 |---|---|---|---|
 | admin-api | HTTP `/admin/*` with `X-Admin-Token`; `/v1/usage*` with a customer key | Create and get orgs (default limit, 409 on duplicate name, 404); create keys (format, shown once, only the hash stored); list keys (no secret); idempotent key creation; revoke (keeps first time, deletes the Redis copy); usage paging, time filters and own-org only; daily summary; 401 without the admin token | R1.1–R1.7, R6.1–R6.4, R7.2 |
 | billing-service | Publish events to RabbitMQ exchange `usage`, key `usage.recorded` | One record per event; cost formula and rounding; daily total per UTC day; duplicate `event_id` recorded once; broken JSON, bad schema and unknown model go to `usage.dead` without blocking others; retries; `/stats` counters | R5.1–R5.5, R5.10 |
-| gateway | HTTP with `Bearer` API key or token | Authentication (missing, malformed, unknown key); request validation (400); unknown model (404); answer format and token counts; streaming events and `[DONE]`; rate limit (429, `Retry-After`, headers; models and usage don't count); `x-request-id`; OpenAI error format; one usage event published per answer | R2.1–R2.2, R3.1–R3.9, R4.1–R4.5 |
+| gateway | Run in the test's process (`InProcessGateway`), with the inference-engine stubbed (`StubInferenceEngine`); HTTP with `Bearer` API key or token | Authentication (missing, malformed, unknown key); request validation (400); unknown model (404); answer format; the text and token counts the model reported, passed on unchanged; `max_tokens` sent to the model (16 by default); streaming events and `[DONE]`; model error (502) and no answer within 10 s (504); rate limit (429, `Retry-After`, headers; models and usage don't count); `x-request-id`; OpenAI error format; one usage event published per answer | R2.1–R2.2, R3.1–R3.8, R4.1–R4.5, R8.1–R8.2 |
 | auth-service | HTTP form posts to `/oauth/*` | Token for valid credentials (form and Basic); wrong secret (401 `invalid_client`); scope subset and `invalid_scope`; token claims and 5-minute expiry; revoke always 200 and writes the Redis entry; introspection (active, inactive); JWKS | R2.3–R2.9 |
 | inference-engine | HTTP `POST /generate` (internal) | Fake mode: exact word and token counts, `!long`, `finish_reason`, streamed lines; `FAIL_RATE` and `HANG_RATE`; 404 for unknown model. Ollama mode: `/ready` reports it; answers have counts | R3.9 |
 
@@ -78,11 +78,11 @@ Only behaviour that exists because two services interact, and that the happy-pat
 | gateway → billing-service | A rejected question (429) is not billed | R4.4 |
 | gateway → billing-service | A streamed answer is billed once, after the stream ends | R5.1, R5.8 |
 | gateway → billing-service | With billing stopped, questions still work; all usage appears once it restarts | R5.9 |
-| gateway → inference-engine | Model error gives 502; no answer within 10 s gives 504 | R8.1, R8.2 |
+| gateway → inference-engine | A normal and a streamed answer go through the real engine (properties only, so they hold with a real model too). Model failures are component tests, with the engine stubbed | R3.1, R3.4–R3.6 |
 
 Expired and tampered tokens are created in the test rather than waited for (a real token lives 5 minutes): signed with the lab's signing key and a past expiry, the wrong audience or the wrong issuer, or signed with the test's own key for the invalid signature.
 
-The last two rows need a differently configured stack (billing container stopped; `FAIL_RATE` / `HANG_RATE` set), so they run separately, not on every push.
+The billing-stopped row needs a differently configured stack (billing container stopped), so it runs separately, not on every push.
 
 ### Contract tests: not now
 
@@ -138,10 +138,10 @@ Contract tests (e.g. Pact) pay off when services are built and released separate
 
 ### How component tests run: today and target
 
-**Today:** all tests run against the whole stack, started once with Docker Compose. That's acceptable while the services live in one repo and are released together, but component tests aren't truly isolated:
+**Today:** the tests run against the whole stack, started once with Docker Compose. That's acceptable while the services live in one repo and are released together. The gateway, the only service that calls other services, runs in the test's process with the inference-engine stubbed (Nock), so the engine's bugs don't show up in the gateway's tests; the real connection is checked by `integration/gateway-inference-engine.test.ts`. What isn't isolated yet:
 
 - setup goes through other services (billing tests create their customer through admin-api), so a broken admin-api also fails billing's tests;
-- neighbours are real (the gateway calls the real inference-engine and auth-service), so their bugs show up in the gateway's tests.
+- the in-process gateway still uses the real auth-service for access tokens (no gateway component test uses tokens yet).
 
 **Target, once services are released separately:** each service has its own pipeline, run when its code changes.
 

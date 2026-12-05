@@ -48,9 +48,46 @@ describe('inference-engine: POST /generate', () => {
     });
   });
 
-  // Known bug: each word is sent with a space after it ("one ", "two "), not as the word itself as
-  // BUILD_SPEC.md section 5 says. This is the cause of the gateway's streaming bug (the joined streamed
-  // text ends with an extra space, see gateway/chat-completions-streaming.test.ts).
+  it('answers from the last user message when the conversation has several messages, counting the words of all of them (R3.9)', async () => {
+    const generation = DataFactory.generation({
+      messages: [
+        { role: 'user', content: 'red green blue' },
+        { role: 'assistant', content: 'ok' },
+        { role: 'user', content: 'one two three four five' },
+      ],
+      max_tokens: 20,
+    });
+
+    const response = await engine.generate(generation);
+
+    expect(response.status).toBe(200);
+    expect(response.data).toEqual({
+      content: 'one two three four five one two three four five one two',
+      prompt_tokens: 3 + 1 + 5 + 3 * 3,
+      completion_tokens: 12,
+      finish_reason: 'stop',
+    });
+  });
+
+  it('writes exactly max_tokens words, beyond 12, when the message contains !long (R3.9)', async () => {
+    const generation = DataFactory.generation({ messages: [{ role: 'user', content: 'alpha beta !long' }], max_tokens: 20 });
+
+    const response = await engine.generate(generation);
+
+    expect(response.status).toBe(200);
+    expect(response.data).toEqual({
+      content: 'alpha beta '.repeat(10).trim(),
+      prompt_tokens: 3 + 3,
+      completion_tokens: 20,
+      finish_reason: 'length',
+    });
+  });
+
+  // The gateway passes each word on unchanged, so the words must carry the space before them (" two"),
+  // as real models send them, for the pieces to join into the normal answer's text (R3.5).
+  // BUILD_SPEC.md section 5 only says "word"; open question for the developers.
+  // Known bug: each word is sent with a space after it instead ("one ", "two "), so the customer's joined
+  // streamed text ends with an extra space.
   // Remove `.fails` once fixed; Vitest reports this test as failing as soon as it passes.
   it.fails('streams the answer one word per line, then a final line with the token counts (R3.9)', async () => {
     const generation = DataFactory.generation({ messages: [{ role: 'user', content: 'one two three' }], max_tokens: 4 });
@@ -61,9 +98,9 @@ describe('inference-engine: POST /generate', () => {
     expect(response.status).toBe(200);
     expect(lines).toEqual([
       { token: 'one' },
-      { token: 'two' },
-      { token: 'three' },
-      { token: 'one' },
+      { token: ' two' },
+      { token: ' three' },
+      { token: ' one' },
       { done: true, prompt_tokens: 3 + 3, completion_tokens: 4, finish_reason: 'length' },
     ]);
   });

@@ -13,12 +13,13 @@ import type { Customer } from '../services/AdminService.js';
 // the rejected request would have arrived before it.
 //
 // `markerCustomer` must be able to ask (not rate limited); its question is billed like any other.
+// `gatewayUrl` must be the gateway that rejected the request: the order is only kept within one gateway's channel.
 export async function expectNoUsageEventForRejectedRequest(
   rejectedRequestId: string,
-  { usageEvents, markerCustomer }: { usageEvents: UsageEventListener; markerCustomer: Customer },
+  { usageEvents, markerCustomer, gatewayUrl }: { usageEvents: UsageEventListener; markerCustomer: Customer; gatewayUrl: string },
 ): Promise<void> {
   const markerRequestId = DataFactory.requestId();
-  const marker = await new GatewayClient(markerCustomer.apiKey).createChatCompletion(DataFactory.chatCompletion({ max_tokens: 1 }), {
+  const marker = await new GatewayClient(markerCustomer.apiKey, gatewayUrl).createChatCompletion(DataFactory.chatCompletion({ max_tokens: 1 }), {
     headers: { 'x-request-id': markerRequestId },
   });
   expect(marker.status, `marker question: ${JSON.stringify(marker.data)}`).toBe(200);

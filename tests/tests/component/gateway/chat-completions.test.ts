@@ -1,16 +1,30 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { secondsLeftInMinute, sleep, waitIfMinuteEndsWithin } from '../../../framework/helpers/clock.js';
+import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js';
 import { ChatCompletionSchema } from '../../../framework/schemas/ChatCompletionSchema.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 describe('gateway: POST /v1/chat/completions', () => {
+  const inferenceEngine = new StubInferenceEngine();
+  let gatewayUnderTest: InProcessGateway;
   let customer: Customer;
 
   beforeAll(async () => {
+    gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
     customer = await new AdminService().createCustomer();
+  });
+
+  beforeEach(() => {
+    inferenceEngine.answers(); // an ordinary answer: "one two", 6 + 2 tokens
+  });
+
+  afterAll(async () => {
+    inferenceEngine.reset();
+    await gatewayUnderTest.stop();
   });
 
   describe('authentication', () => {
@@ -20,7 +34,7 @@ describe('gateway: POST /v1/chat/completions', () => {
       { condition: 'Bearer has no credential', authorization: 'Bearer', message: 'Authorization header must be "Bearer <credential>"' },
       { condition: 'the API key is unknown', authorization: `Bearer ${DataFactory.unknownApiKey()}`, message: 'Invalid or revoked API key' },
     ])('returns 401 in the OpenAI error format when $condition (R2.2, R3.8)', async ({ authorization, message }) => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion(), {
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion(), {
         headers: { Authorization: authorization },
       });
 
@@ -34,7 +48,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     it('checks the API key before validating the request (R2.2)', async () => {
       const invalidQuestion = DataFactory.chatCompletion({ messages: [] });
 
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(invalidQuestion, {
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(invalidQuestion, {
         headers: { Authorization: null },
       });
 
@@ -110,7 +124,7 @@ describe('gateway: POST /v1/chat/completions', () => {
         param: 'temperature', message: 'temperature: Number must be greater than or equal to 0',
       },
     ])('returns 400 in the OpenAI error format when $condition (R3.2, R3.8)', async ({ question, param, message }) => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(question);
 
       expect(response.status).toBe(400);
       expect(response.data).toEqual({ error: { type: 'invalid_request_error', code: 'invalid_request', param, message } });
@@ -123,7 +137,7 @@ describe('gateway: POST /v1/chat/completions', () => {
       { condition: 'temperature is 0, the minimum', question: DataFactory.chatCompletion({ temperature: 0 }) },
       { condition: 'temperature is 2, the maximum', question: DataFactory.chatCompletion({ temperature: 2 }) },
     ])('accepts the question when $condition (R3.2)', async ({ question }) => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(question);
 
       expect(response.status).toBe(200);
     });
@@ -133,7 +147,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     it('returns 404 model_not_found when the model does not exist (R3.3, R3.8)', async () => {
       const question = DataFactory.chatCompletion({ model: 'fb-unknown' });
 
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(question);
 
       expect(response.status).toBe(404);
       expect(response.data).toEqual({
@@ -149,101 +163,41 @@ describe('gateway: POST /v1/chat/completions', () => {
 
   describe('answer', () => {
     it('returns the answer in the OpenAI chat completion format (R3.1, R3.4)', async () => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion());
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion());
 
       expect(response.status).toBe(200);
       expectToMatchSchema(ChatCompletionSchema, response.data);
     });
 
     // Both models, so an answer that always comes from one of them fails.
-    it.each(['fb-small', 'fb-large'])('answers with %s when it is requested (R3.1)', async (model) => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion({ model }));
+    it.each(['fb-small', 'fb-large'])('asks the model for %s and answers with it when it is requested (R3.1)', async (model) => {
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion({ model }));
 
       expect(response.status).toBe(200);
-      expect(response.data.model).toBe(model);
+      expect([inferenceEngine.requestsReceived()[0]?.model, response.data.model]).toEqual([model, model]);
     });
 
-    it('counts total tokens as prompt plus completion (R3.4)', async () => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion());
-      const { prompt_tokens, completion_tokens, total_tokens } = response.data.usage;
+    // The engine writes the answer and counts the tokens; the gateway must pass them on unchanged,
+    // adding only the total. Counts unlike any default, so a made-up or recounted value fails.
+    it('returns the text, token counts and finish_reason the model reported, with their total (R3.4)', async () => {
+      inferenceEngine.answers({ text: 'Paris is the capital', promptTokens: 7, completionTokens: 6, finishReason: 'length' });
 
-      expect(response.status).toBe(200);
-      expect(total_tokens).toBe(prompt_tokens + completion_tokens);
-    });
-
-    // The exact counts and texts below follow the lab model rules (R3.9) and need ENGINE_MODE=fake.
-
-    it('counts prompt tokens as all words plus 3 per message (R3.9)', async () => {
-      const conversation = DataFactory.chatCompletion({
-        messages: [
-          { role: 'system', content: 'You are a concise assistant.' }, // 5 words
-          { role: 'user', content: 'Pick a number' }, // 3 words
-          { role: 'assistant', content: 'Seventeen' }, // 1 word
-          { role: 'user', content: 'Double it please' }, // 3 words
-        ],
-      });
-
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(conversation);
-
-      expect(response.status).toBe(200);
-      expect(response.data.usage.prompt_tokens).toBe(12 + 4 * 3); // 12 words + 3 for each of the 4 messages
-    });
-
-    it('repeats the last user message up to 12 words and stops (R3.4, R3.9)', async () => {
-      const conversation = DataFactory.chatCompletion({
-        messages: [
-          { role: 'user', content: 'red green blue' },
-          { role: 'assistant', content: 'ok' },
-          { role: 'user', content: 'one two three four five' },
-        ],
-      });
-
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(conversation);
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion());
 
       expect(response.status).toBe(200);
       expect(response.data).toMatchObject({
-        choices: [{ message: { content: 'one two three four five one two three four five one two' }, finish_reason: 'stop' }],
-        usage: { completion_tokens: 12 },
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Paris is the capital' }, finish_reason: 'length' }],
+        usage: { prompt_tokens: 7, completion_tokens: 6, total_tokens: 7 + 6 },
       });
     });
 
-    it('cuts the answer at max_tokens with finish_reason length (R3.4, R3.9)', async () => {
-      const question = DataFactory.chatCompletion({
-        messages: [{ role: 'user', content: 'one two three four five six seven' }],
-        max_tokens: 5,
-      });
+    it('asks the model for at most 16 tokens when the question gives no max_tokens (R3.2)', async () => {
+      const questionWithoutMaxTokens = DataFactory.chatCompletion();
 
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(questionWithoutMaxTokens);
 
       expect(response.status).toBe(200);
-      expect(response.data).toMatchObject({
-        choices: [{ message: { content: 'one two three four five' }, finish_reason: 'length' }],
-        usage: { completion_tokens: 5 },
-      });
-    });
-
-    it('writes exactly max_tokens words when the message contains !long (R3.9)', async () => {
-      const question = DataFactory.chatCompletion({
-        messages: [{ role: 'user', content: 'alpha beta !long' }],
-        max_tokens: 20,
-      });
-
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
-
-      expect(response.status).toBe(200);
-      expect(response.data).toMatchObject({
-        choices: [{ message: { content: 'alpha beta '.repeat(10).trim() }, finish_reason: 'length' }],
-        usage: { completion_tokens: 20 },
-      });
-    });
-
-    it('uses 16 as max_tokens when none is given (R3.2)', async () => {
-      const question = DataFactory.chatCompletion({ messages: [{ role: 'user', content: 'alpha beta !long' }] });
-
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(question);
-
-      expect(response.status).toBe(200);
-      expect(response.data.usage.completion_tokens).toBe(16); // !long writes exactly max_tokens words
+      expect(inferenceEngine.requestsReceived()).toMatchObject([{ max_tokens: 16 }]);
     });
   });
 
@@ -251,7 +205,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     it('returns the x-request-id the caller sends (R3.7)', async () => {
       const sent = DataFactory.requestId();
 
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion(), {
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion(), {
         headers: { 'x-request-id': sent },
       });
 
@@ -259,7 +213,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     });
 
     it('generates an x-request-id when the caller sends none (R3.7)', async () => {
-      const response = await new GatewayClient(customer.apiKey).createChatCompletion(DataFactory.chatCompletion());
+      const response = await new GatewayClient(customer.apiKey, gatewayUnderTest.url).createChatCompletion(DataFactory.chatCompletion());
 
       expect(response.headers['x-request-id']).toBeTruthy();
     });
@@ -272,7 +226,7 @@ describe('gateway: POST /v1/chat/completions', () => {
 
     it('accepts exactly as many questions per minute as the limit allows (R4.1, R4.3)', { timeout: 20_000 }, async () => {
       const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
-      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       await waitIfMinuteEndsWithin(10);
 
       const answers = [];
@@ -287,7 +241,7 @@ describe('gateway: POST /v1/chat/completions', () => {
 
     it('rejects every question over the limit until the next minute (R4.2, R4.3)', { timeout: 20_000 }, async () => {
       const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
-      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       await waitIfMinuteEndsWithin(10);
       for (let i = 0; i < 3; i++) expect((await gateway.createChatCompletion(question)).status).toBe(200);
 
@@ -319,7 +273,7 @@ describe('gateway: POST /v1/chat/completions', () => {
 
     it('accepts questions again once Retry-After has passed (R4.1, R4.2)', { timeout: 75_000 }, async () => {
       const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
-      const gateway = new GatewayClient(lowLimitCustomer.apiKey);
+      const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       await waitIfMinuteEndsWithin(10);
       for (let i = 0; i < 3; i++) expect((await gateway.createChatCompletion(question)).status).toBe(200);
 
