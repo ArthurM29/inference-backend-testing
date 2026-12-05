@@ -5,7 +5,8 @@ import { secondsLeftInMinute, sleep, waitIfMinuteEndsWithin } from '../../../fra
 import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js';
 import { ChatCompletionSchema } from '../../../framework/schemas/ChatCompletionSchema.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
-import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import type { Customer } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 describe('gateway: POST /v1/chat/completions', () => {
@@ -15,7 +16,7 @@ describe('gateway: POST /v1/chat/completions', () => {
 
   beforeAll(async () => {
     gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
-    customer = await new AdminService().createCustomer();
+    customer = await new PostgresCustomerService().createCustomer();
   });
 
   beforeEach(() => {
@@ -225,7 +226,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     const question = DataFactory.chatCompletion({ max_tokens: 1 }); // short, so the test stays well inside one minute
 
     it('accepts exactly as many questions per minute as the limit allows (R4.1, R4.3)', { timeout: 20_000 }, async () => {
-      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const lowLimitCustomer = await new PostgresCustomerService().createCustomer({ requestsPerMinute: 3 });
       const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       await waitIfMinuteEndsWithin(10);
 
@@ -240,7 +241,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     });
 
     it('rejects every question over the limit until the next minute (R4.2, R4.3)', { timeout: 20_000 }, async () => {
-      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const lowLimitCustomer = await new PostgresCustomerService().createCustomer({ requestsPerMinute: 3 });
       const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       await waitIfMinuteEndsWithin(10);
       for (let i = 0; i < 3; i++) expect((await gateway.createChatCompletion(question)).status).toBe(200);
@@ -272,7 +273,7 @@ describe('gateway: POST /v1/chat/completions', () => {
     });
 
     it('accepts questions again once Retry-After has passed (R4.1, R4.2)', { timeout: 75_000 }, async () => {
-      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const lowLimitCustomer = await new PostgresCustomerService().createCustomer({ requestsPerMinute: 3 });
       const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       await waitIfMinuteEndsWithin(10);
       for (let i = 0; i < 3; i++) expect((await gateway.createChatCompletion(question)).status).toBe(200);

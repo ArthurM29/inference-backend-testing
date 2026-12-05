@@ -6,7 +6,7 @@ import { ChatCompletionSchema } from '../../../framework/schemas/ChatCompletionS
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { PostgresApiKeyRepository } from '../../../framework/repositories/PostgresApiKeyRepository.js';
 import { RedisApiKeyCacheRepository } from '../../../framework/repositories/RedisApiKeyCacheRepository.js';
-import { AdminService } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 // The gateway keeps a copy of each API key in Redis for 60 s, so it doesn't ask Postgres on every question.
@@ -27,7 +27,7 @@ describe('gateway: API key cache in Redis', () => {
   });
 
   it('caches the API key with its id and organization for 60 seconds when it is first used', async () => {
-    const customer = await new AdminService().createCustomer(); // a new key, never used yet
+    const customer = await new PostgresCustomerService().createCustomer(); // a new key, never used yet
     const apiKeyCache = new RedisApiKeyCacheRepository();
     const cachedBefore = await apiKeyCache.findByApiKey(customer.apiKey);
 
@@ -48,7 +48,7 @@ describe('gateway: API key cache in Redis', () => {
   // waiting. Only this key's copy is deleted, never all of Redis: other tests' rate limit counters and
   // revoked tokens live there too.
   it('checks Postgres and caches the API key again when its cached copy has expired', async () => {
-    const customer = await new AdminService().createCustomer();
+    const customer = await new PostgresCustomerService().createCustomer();
     const gateway = new GatewayClient(customer.apiKey, gatewayUnderTest.url);
     const question = DataFactory.chatCompletion({ max_tokens: 1 });
     const apiKeyCache = new RedisApiKeyCacheRepository();
@@ -74,7 +74,7 @@ describe('gateway: API key cache in Redis', () => {
   // one the gateway uses. Also shows the risk: a key revoked without clearing the cache (e.g. straight
   // in the database instead of through admin-api) keeps working until the cached copy expires.
   it('accepts the API key from its cached copy, without checking Postgres, until the cached copy is gone', async () => {
-    const customer = await new AdminService().createCustomer();
+    const customer = await new PostgresCustomerService().createCustomer();
     const gateway = new GatewayClient(customer.apiKey, gatewayUnderTest.url);
     const question = DataFactory.chatCompletion({ max_tokens: 1 });
     const postgresApiKeys = new PostgresApiKeyRepository();

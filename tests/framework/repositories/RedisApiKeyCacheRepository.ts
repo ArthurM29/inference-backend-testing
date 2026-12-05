@@ -27,6 +27,11 @@ export class RedisApiKeyCacheRepository {
     return { value: JSON.parse(value) as CachedApiKey, secondsUntilExpiry };
   }
 
+  // Writes a cached copy as the gateway would, for 60 s. For admin-api tests that must not need the gateway.
+  async cacheApiKey(apiKey: string, value: CachedApiKey): Promise<void> {
+    await this.redis.set(cacheKeyOf(apiKey), JSON.stringify(value), 'EX', 60);
+  }
+
   // Removes the cached copy, as if it had expired: the gateway's next question goes to Postgres.
   async deleteByApiKey(apiKey: string): Promise<void> {
     await this.redis.del(cacheKeyOf(apiKey));

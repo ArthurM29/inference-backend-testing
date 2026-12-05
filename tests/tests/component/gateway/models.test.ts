@@ -5,7 +5,8 @@ import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js
 import { PostgresModelRepository } from '../../../framework/repositories/PostgresModelRepository.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { ModelListSchema } from '../../../framework/schemas/ModelListSchema.js';
-import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import type { Customer } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 describe('gateway: GET /v1/models', () => {
@@ -17,7 +18,7 @@ describe('gateway: GET /v1/models', () => {
   beforeAll(async () => {
     gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
     inferenceEngine.answers(); // an ordinary answer: "one two", 6 + 2 tokens
-    customer = await new AdminService().createCustomer();
+    customer = await new PostgresCustomerService().createCustomer();
   });
 
   afterAll(async () => {
@@ -87,7 +88,7 @@ describe('gateway: GET /v1/models', () => {
 
   describe('rate limit', () => {
     it('does not count model listings towards the rate limit (R4.5)', async () => {
-      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 2 });
+      const lowLimitCustomer = await new PostgresCustomerService().createCustomer({ requestsPerMinute: 2 });
       const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
 
       for (let i = 0; i < 5; i++) {

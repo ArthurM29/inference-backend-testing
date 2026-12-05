@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js';
-import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import type { Customer } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 // The stubbed inference-engine lets each test choose the model's failure, instead of configuring the
@@ -13,7 +14,7 @@ describe('gateway: POST /v1/chat/completions when the model fails', () => {
   let customer: Customer;
 
   beforeAll(async () => {
-    customer = await new AdminService().createCustomer();
+    customer = await new PostgresCustomerService().createCustomer();
     gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
   });
 

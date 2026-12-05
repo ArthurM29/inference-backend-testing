@@ -3,7 +3,8 @@ import { GatewayClient } from '../../../framework/clients/GatewayClient.js';
 import { DataFactory } from '../../../framework/data/DataFactory.js';
 import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js';
 import { parseChatCompletionStream } from '../../../framework/helpers/serverSentEvents.js';
-import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import type { Customer } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 // Streamed answers (stream: true). The gateway writes these responses by hand, separately from
@@ -15,7 +16,7 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
 
   beforeAll(async () => {
     gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
-    customer = await new AdminService().createCustomer();
+    customer = await new PostgresCustomerService().createCustomer();
   });
 
   beforeEach(() => {
@@ -187,7 +188,7 @@ describe('gateway: POST /v1/chat/completions with stream: true', () => {
 
   describe('rate limit', () => {
     it('returns the rate limit and remaining questions in the headers of a streamed answer (R4.3)', async () => {
-      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 3 });
+      const lowLimitCustomer = await new PostgresCustomerService().createCustomer({ requestsPerMinute: 3 });
 
       const response = await new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url).streamChatCompletion(DataFactory.chatCompletion());
 

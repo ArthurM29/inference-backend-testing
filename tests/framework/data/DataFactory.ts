@@ -18,8 +18,13 @@ export class DataFactory {
   }
 
   // Well-formed (sk-lab- + 32 hex) but never issued, so the gateway must reject it.
-  static unknownApiKey(): string {
+  // A new API key in admin-api's format (R1.4): sk-lab- followed by 32 hex characters.
+  static apiKey(): string {
     return `sk-lab-${randomBytes(16).toString('hex')}`;
+  }
+
+  static unknownApiKey(): string {
+    return DataFactory.apiKey();
   }
 
   // A unique value to send as x-request-id, recognisable as coming from a test.

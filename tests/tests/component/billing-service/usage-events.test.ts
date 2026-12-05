@@ -7,7 +7,8 @@ import { sharedUsageEventPublisher, type UsageEventPublisher } from '../../../fr
 import { sleep } from '../../../framework/helpers/clock.js';
 import { PostgresOrganizationRepository } from '../../../framework/repositories/PostgresOrganizationRepository.js';
 import { PostgresUsageRepository } from '../../../framework/repositories/PostgresUsageRepository.js';
-import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import type { Customer } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { BillingService } from '../../../framework/services/BillingService.js';
 
 // billing-service has no API for billing: its entry point is the RabbitMQ queue. These tests send
@@ -24,7 +25,7 @@ describe('billing-service: usage events from RabbitMQ', () => {
   });
 
   beforeEach(async () => {
-    customer = await new AdminService().createCustomer();
+    customer = await new PostgresCustomerService().createCustomer();
   });
 
   describe('recording', () => {

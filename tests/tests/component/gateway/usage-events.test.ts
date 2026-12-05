@@ -7,7 +7,8 @@ import { InProcessGateway } from '../../../framework/helpers/InProcessGateway.js
 import { sharedUsageEventListener, type UsageEventListener } from '../../../framework/helpers/UsageEventListener.js';
 import { expectToMatchSchema } from '../../../framework/schemas/expectToMatchSchema.js';
 import { UsageEventSchema } from '../../../framework/schemas/UsageEventSchema.js';
-import { AdminService, type Customer } from '../../../framework/services/AdminService.js';
+import type { Customer } from '../../../framework/services/AdminService.js';
+import { PostgresCustomerService } from '../../../framework/services/PostgresCustomerService.js';
 import { StubInferenceEngine } from '../../../framework/stubs/StubInferenceEngine.js';
 
 // After answering, the gateway publishes a usage event to RabbitMQ; billing-service turns it into the bill.
@@ -20,7 +21,7 @@ describe('gateway: usage events published to RabbitMQ', () => {
 
   beforeAll(async () => {
     gatewayUnderTest = await InProcessGateway.start({ inferenceEngineUrl: inferenceEngine.url });
-    customer = await new AdminService().createCustomer();
+    customer = await new PostgresCustomerService().createCustomer();
     usageEvents = await sharedUsageEventListener(); // listening before any question is sent
   });
 
@@ -127,8 +128,8 @@ describe('gateway: usage events published to RabbitMQ', () => {
     it('publishes each event with the organization and token counts of the customer who asked, when two customers ask at the same time (R5.1)', async () => {
       inferenceEngine.answers((request) => ({ completionTokens: request.max_tokens }));
       const [firstCustomer, secondCustomer] = await Promise.all([
-        new AdminService().createCustomer(),
-        new AdminService().createCustomer(),
+        new PostgresCustomerService().createCustomer(),
+        new PostgresCustomerService().createCustomer(),
       ]);
       const firstRequestId = DataFactory.requestId();
       const secondRequestId = DataFactory.requestId();
@@ -190,7 +191,7 @@ describe('gateway: usage events published to RabbitMQ', () => {
     });
 
     it('publishes no usage event when the question is over the rate limit (429) (R4.4)', { timeout: 20_000 }, async () => {
-      const lowLimitCustomer = await new AdminService().createCustomer({ requestsPerMinute: 1 });
+      const lowLimitCustomer = await new PostgresCustomerService().createCustomer({ requestsPerMinute: 1 });
       const gateway = new GatewayClient(lowLimitCustomer.apiKey, gatewayUnderTest.url);
       const requestId = DataFactory.requestId();
       await waitIfMinuteEndsWithin(10); // both questions in the same minute
