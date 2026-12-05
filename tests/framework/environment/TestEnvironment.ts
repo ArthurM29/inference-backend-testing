@@ -46,6 +46,16 @@ export class TestEnvironment {
     return TestEnvironment.addressesOf(projectName, services);
   }
 
+  // Starts the normal stack (docker-compose.yml alone, fixed ports), or rebuilds and restarts only what changed
+  // if it is already running, and leaves it running. Every test group calls it, so it does the work once per
+  // run: the calls run one after another, since this waits for Compose to finish.
+  static startLocalStack(): void {
+    const state = globalThis as { localStackStarted?: boolean };
+    if (state.localStackStarted) return;
+    execFileSync('docker', ['compose', 'up', '--build', '--detach', '--wait'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    state.localStackStarted = true;
+  }
+
   // Removes the copy's containers and data.
   static stop(projectName: string): void {
     compose(projectName, ['down', '--volumes', '--remove-orphans']);

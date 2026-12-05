@@ -10,8 +10,9 @@
     "test": "vitest run",
     "test:component": "vitest run tests/tests/component",
     "test:e2e": "vitest run tests/tests/e2e",
-    "test:disruptive": "DISRUPTIVE_TESTS=1 vitest run",
-    "test:running": "TEST_ENVIRONMENT=running vitest run"
+    "test:ci": "TEST_ENV=ci vitest run",
+    "test:disruptive": "DISRUPTIVE_TESTS=1 TEST_ENV=ci vitest run",
+    "docker:up": "docker compose up --build --detach --wait"
   },
   "dependencies": {
     "pg": "^8.13.0"

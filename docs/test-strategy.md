@@ -138,7 +138,16 @@ Contract tests (e.g. Pact) pay off when services are built and released separate
 
 ### How component tests run: today and target
 
-**Today:** each test group starts its own copy of only the services it needs, from `docker-compose.yml` (the one description of every service) with `docker-compose.test.yml` on top (random host ports). `tests/framework/environment/environments.ts` lists the groups and their services; `TestEnvironment` starts and removes the copies with plain `docker compose` (no Testcontainers: the Compose file already describes the stack, and it avoids a dependency with a single maintainer). Every group can run on its own (`npx vitest run --project component-billing-service`), as a per-service pipeline would; `npm run test:running` reuses a stack started with `docker compose up`, for quick local runs.
+**Today:** each test group starts its own copy of only the services it needs, from `docker-compose.yml` (the one description of every service) with `docker-compose.test.yml` on top (random host ports). `tests/framework/environment/environments.ts` lists the groups and their services; `TestEnvironment` starts and removes the copies with plain `docker compose` (no Testcontainers: the Compose file already describes the stack, and it avoids a dependency with a single maintainer). Every group can run on its own (`npx vitest run --project component-billing-service`), as a per-service pipeline would.
+
+`TEST_ENV` says where the tests run:
+
+| `TEST_ENV` | Runs against | Afterwards | Used by |
+|---|---|---|---|
+| `local` (default; `npm test`) | the normal stack, fixed ports; started if needed, rebuilt where code changed | left running, to look into its data and logs | developers |
+| `ci` (`npm run test:ci`) | each group's own fresh copy of only the services it needs, random ports | removed | the pipeline, and a clean check before pushing |
+
+The outage tests (`npm run test:disruptive`) always use `ci`, since they stop services. A `stage` value (start nothing, use a deployed environment's addresses) would be the next step, for smoke tests after deployment.
 
 | Group | Services started |
 |---|---|
