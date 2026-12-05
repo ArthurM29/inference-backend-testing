@@ -4,7 +4,8 @@ import { DataFactory } from '../data/DataFactory.js';
 
 export interface Customer {
   orgId: string;
-  apiKey: string;
+  apiKeyId: string; // the key's id, e.g. credential_id in usage events; not secret
+  apiKey: string; // the full secret key, sent as Bearer
 }
 
 export interface CreateCustomerOptions {
@@ -26,6 +27,12 @@ export class AdminService {
     const keyResponse = await this.admin.createApiKey(orgResponse.data.id, DataFactory.apiKeyName());
     expect(keyResponse.status, `createApiKey: ${JSON.stringify(keyResponse.data)}`).toBe(201);
 
-    return { orgId: orgResponse.data.id, apiKey: keyResponse.data.key };
+    return { orgId: orgResponse.data.id, apiKeyId: keyResponse.data.id, apiKey: keyResponse.data.key };
+  }
+
+  // Cancels the customer's API key, as an admin does through admin-api.
+  async revokeApiKey(customer: Customer): Promise<void> {
+    const response = await this.admin.revokeApiKey(customer.apiKeyId);
+    expect(response.status, `revokeApiKey: ${JSON.stringify(response.data)}`).toBe(200);
   }
 }

@@ -12,6 +12,7 @@ export interface ChatCompletionPayload {
   max_tokens?: number;
   temperature?: number;
   stream?: boolean;
+  stream_options?: { include_usage?: boolean };
 }
 
 export interface Model {
@@ -40,10 +41,20 @@ export interface ChatCompletion {
   usage: Usage;
 }
 
+// One server-sent event of a streamed answer (R3.5).
+export interface ChatCompletionChunk {
+  id: string;
+  object: 'chat.completion.chunk';
+  created: number;
+  model: string;
+  choices: { index: number; delta: Partial<ChatMessage>; finish_reason: 'stop' | 'length' | null }[];
+  usage?: Usage;
+}
+
 // Client for the gateway, acting as one customer (API key or access token).
 export class GatewayClient extends BaseClient {
-  constructor(credential: string) {
-    super(process.env.GATEWAY_URL ?? 'http://localhost:8080', { Authorization: `Bearer ${credential}` });
+  constructor(credential: string, gatewayUrl = process.env.GATEWAY_URL ?? 'http://localhost:8080') {
+    super(gatewayUrl, { Authorization: `Bearer ${credential}` });
   }
 
   listModels(config?: AxiosRequestConfig) {
@@ -52,5 +63,11 @@ export class GatewayClient extends BaseClient {
 
   createChatCompletion(payload: ChatCompletionPayload, config?: AxiosRequestConfig) {
     return this.http.post<ChatCompletion>('/v1/chat/completions', payload, config);
+  }
+
+  // Sends the question with stream: true and returns the raw event stream as text, once it has ended.
+  // Read it with parseChatCompletionStream (helpers/serverSentEvents.ts).
+  streamChatCompletion(payload: ChatCompletionPayload, config?: AxiosRequestConfig) {
+    return this.http.post<string>('/v1/chat/completions', { ...payload, stream: true }, { responseType: 'text', ...config });
   }
 }

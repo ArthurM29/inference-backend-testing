@@ -1,0 +1,35 @@
+# The gateway's own pipeline, as it would have in a repository of its own: it runs the gateway's component
+# tests, which start only its storage (Postgres, Redis, RabbitMQ) and run the gateway in the test process
+# with the inference-engine stubbed (the component-gateway group in tests/framework/environment/environments.ts).
+name: gateway
+
+# Runs when the gateway, or something its tests depend on, changes.
+on:
+  pull_request:
+    paths:
+      - services/gateway/**
+      - tests/tests/component/gateway/**
+      - tests/framework/**
+      - packages/**
+      - db/**
+      - package-lock.json
+      - vitest.config.ts
+      - docker-compose*.yml
+      - Dockerfile
+      - .github/workflows/gateway.yml
+  workflow_dispatch:
+
+jobs:
+  component-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # the services' version (Dockerfile)
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project component-gateway
+        env:
+          TEST_ENV: ci
