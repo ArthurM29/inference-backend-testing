@@ -1,6 +1,9 @@
-# The gateway's own pipeline, as it would have in a repository of its own: it runs the gateway's component
-# tests, which start only its storage (Postgres, Redis, RabbitMQ) and run the gateway in the test process
-# with the inference-engine stubbed (the component-gateway group in tests/framework/environment/environments.ts).
+# The gateway's own pipeline, as it would have in a repository of its own. Three stages, each only if the one
+# before passed, so a broken gateway fails fast, before the slower stages start:
+# 1. component tests: the gateway alone, with only its storage and the inference-engine stubbed
+# 2. integration tests: its connections to the other services, all of them built from this pull request
+# 3. end-to-end tests: the customer journeys through the whole system
+# Each stage starts only what its test group needs (tests/framework/environment/environments.ts).
 name: gateway
 
 # Runs when the gateway, or something its tests depend on, changes.
@@ -9,6 +12,8 @@ on:
     paths:
       - services/gateway/**
       - tests/tests/component/gateway/**
+      - tests/tests/integration/**
+      - tests/tests/e2e/**
       - tests/framework/**
       - packages/**
       - db/**
@@ -31,5 +36,35 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx vitest run --project component-gateway
+        env:
+          TEST_ENV: ci
+
+  integration-tests:
+    needs: component-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project integration
+        env:
+          TEST_ENV: ci
+
+  e2e-tests:
+    needs: integration-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project e2e
         env:
           TEST_ENV: ci
