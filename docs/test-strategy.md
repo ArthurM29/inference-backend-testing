@@ -138,10 +138,30 @@ Contract tests (e.g. Pact) pay off when services are built and released separate
 
 ### How component tests run: today and target
 
-**Today:** the tests run against the whole stack, started once with Docker Compose. That's acceptable while the services live in one repo and are released together. The gateway, the only service that calls other services, runs in the test's process with the inference-engine stubbed (Nock), so the engine's bugs don't show up in the gateway's tests; the real connection is checked by `integration/gateway-inference-engine.test.ts`. What isn't isolated yet:
+**Today:** each test group starts its own copy of only the services it needs, from `docker-compose.yml` (the one description of every service) with `docker-compose.test.yml` on top (random host ports). `tests/framework/environment/environments.ts` lists the groups and their services; `TestEnvironment` starts and removes the copies with plain `docker compose` (no Testcontainers: the Compose file already describes the stack, and it avoids a dependency with a single maintainer). Every group can run on its own (`npx vitest run --project component-billing-service`), as a per-service pipeline would; `npm run test:running` reuses a stack started with `docker compose up`, for quick local runs.
 
-- setup goes through other services (billing tests create their customer through admin-api), so a broken admin-api also fails billing's tests;
-- the in-process gateway still uses the real auth-service for access tokens (no gateway component test uses tokens yet).
+| Group | Services started |
+|---|---|
+| component-admin-api | Postgres, Redis, admin-api |
+| component-billing-service | Postgres, RabbitMQ, billing-service |
+| component-gateway | Postgres, Redis, RabbitMQ (the gateway runs in the test's process) |
+| component-inference-engine | inference-engine |
+| integration, e2e | everything |
+| outages (`npm run test:disruptive`) | everything, in a copy of its own, since it stops services |
+
+Integration and end-to-end tests are meant to run in the pull request pipeline, against images built from that pull request; after deployment to stage, only a few end-to-end smoke tests. Preview environments per pull request only pay off once the stack no longer fits in a CI machine.
+
+Within each group, each component test depends only on its own service and storage:
+
+- **Neighbouring services are stubbed.** The gateway, the only service that calls other services, runs in the test's process (`InProcessGateway`) with the inference-engine stubbed by Nock (`StubInferenceEngine`). The real connection is checked by `integration/gateway-inference-engine.test.ts`.
+- **Setup goes straight to the database, not through other services.** Gateway and billing tests create their customers in Postgres (`PostgresCustomerService`), storing the API key as admin-api does. The admin-api revocation test writes the gateway's cached copy of the key into Redis itself.
+- **Checked:** the gateway and billing component tests pass with admin-api, the gateway container and the inference-engine stopped.
+
+What isn't isolated yet:
+
+- the in-process gateway still points at the real auth-service, used only for access tokens (no gateway component test uses tokens yet);
+- within a group, the test files share that group's copy of the storage, kept apart by unique data per test;
+- `PostgresCustomerService` copies how admin-api stores keys (hash and 12-character prefix). If admin-api changed it, gateway tests would still pass; the integration and E2E tests, which create customers through admin-api, would catch it.
 
 **Target, once services are released separately:** each service has its own pipeline, run when its code changes.
 

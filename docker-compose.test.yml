@@ -1,0 +1,14 @@
+# Used only by the tests (tests/framework/environment/TestEnvironment.ts), on top of docker-compose.yml.
+# Every published port becomes a random free port on the host, so a test copy of the stack can run beside
+# the normal one, and several copies beside each other. The tests ask Docker which port each service got.
+# "5432" alone (without "host:" before it) makes Docker publish the port on a random free host port.
+# !override replaces docker-compose.yml's list of ports instead of adding to it, so the fixed ones are gone.
+services:
+  postgres: { ports: !override ["5432"] }
+  redis: { ports: !override ["6379"] }
+  rabbitmq: { ports: !override ["5672"] }
+  auth-service: { ports: !override ["8081"] }
+  inference-engine: { ports: !override ["8082"] }
+  gateway: { ports: !override ["8080"] }
+  billing-service: { ports: !override ["8083"] }
+  admin-api: { ports: !override ["8084"] }

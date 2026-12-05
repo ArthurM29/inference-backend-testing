@@ -1,16 +1,21 @@
 import { execFileSync } from 'node:child_process';
 import amqp from 'amqplib';
+import { TestEnvironment, type ServiceName } from '../environment/TestEnvironment.js';
 import { sleep } from './clock.js';
 
-// Stops and starts services of the local Docker Compose stack, for resilience tests.
-// Runs `docker compose` in the repository root, where docker-compose.yml is.
+// Stops and starts services of this test group's copy of the stack, for resilience tests.
+// Runs `docker compose` in the repository root, where docker-compose.yml is; Compose finds the copy through
+// COMPOSE_PROJECT_NAME (set by the test environment), or uses the normal stack without it.
 
-export function stopService(service: string): void {
+export function stopService(service: ServiceName): void {
   execFileSync('docker', ['compose', 'stop', service], { stdio: 'pipe' });
 }
 
-export function startService(service: string): void {
+// A restarted container can get a new random port, so its address is read again.
+export function startService(service: ServiceName): void {
   execFileSync('docker', ['compose', 'start', service], { stdio: 'pipe' });
+  const composeProjectName = process.env.COMPOSE_PROJECT_NAME;
+  if (composeProjectName) Object.assign(process.env, TestEnvironment.addressesOf(composeProjectName, [service]));
 }
 
 // RabbitMQ takes several seconds to start; polls until it accepts a connection.
