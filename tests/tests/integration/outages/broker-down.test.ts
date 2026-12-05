@@ -7,9 +7,8 @@ import { AdminService, type Customer } from '../../../framework/services/AdminSe
 import { UsageService } from '../../../framework/services/UsageService.js';
 
 // RabbitMQ (the message broker between the gateway and billing) stops for a while.
-// Stops a service, so it gets a copy of the stack to itself, and runs only on request
-// (`npm run test:disruptive`); `npm test` doesn't include outages/.
-describe.runIf(process.env.DISRUPTIVE_TESTS)('gateway and billing-service while RabbitMQ is down', () => {
+// Stops a service, so it always gets a copy of the stack to itself (needsOwnCopy in environments.ts).
+describe('gateway and billing-service while RabbitMQ is down', () => {
   let customer: Customer;
   const outageRequestId = DataFactory.requestId();
   const questionDuringOutage = DataFactory.chatCompletion();

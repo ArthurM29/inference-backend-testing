@@ -147,7 +147,7 @@ Contract tests (e.g. Pact) pay off when services are built and released separate
 | `local` (default; `npm test`) | the normal stack, fixed ports; started if needed, rebuilt where code changed | left running, to look into its data and logs | developers |
 | `ci` (`npm run test:ci`) | each group's own fresh copy of only the services it needs, random ports | removed | the pipeline, and a clean check before pushing |
 
-The outage tests (`npm run test:disruptive`) always use `ci`, since they stop services. A `stage` value (start nothing, use a deployed environment's addresses) would be the next step, for smoke tests after deployment.
+The outage tests stop services, so they always get a copy of their own, with `local` too (`needsOwnCopy`); the normal stack is never touched. A `stage` value (start nothing, use a deployed environment's addresses) would be the next step, for smoke tests after deployment.
 
 | Group | Services started |
 |---|---|
@@ -156,7 +156,7 @@ The outage tests (`npm run test:disruptive`) always use `ci`, since they stop se
 | component-gateway | Postgres, Redis, RabbitMQ (the gateway runs in the test's process) |
 | component-inference-engine | inference-engine |
 | integration, e2e | everything |
-| outages (`npm run test:disruptive`) | everything, in a copy of its own, since it stops services |
+| outages | everything, always in a copy of its own, since it stops services |
 
 Integration and end-to-end tests are meant to run in the pull request pipeline, against images built from that pull request; after deployment to stage, only a few end-to-end smoke tests. Preview environments per pull request only pay off once the stack no longer fits in a CI machine.
 

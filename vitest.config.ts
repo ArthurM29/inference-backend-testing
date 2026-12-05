@@ -1,14 +1,13 @@
 import { defineConfig } from 'vitest/config';
-import { OUTAGE_TEST_GROUP, TEST_GROUPS } from './tests/framework/environment/environments.js';
+import { TEST_GROUPS } from './tests/framework/environment/environments.js';
 
-// One project per test group, each with its own copy of the services it needs (environment/globalSetup.ts).
+// One project per test group (environments.ts). Where its services run, the normal stack or a copy of its
+// own, is decided in environment/globalSetup.ts from TEST_ENV.
 // Run one group with `npx vitest run --project component-gateway`.
-const groups = process.env.DISRUPTIVE_TESTS ? [OUTAGE_TEST_GROUP] : TEST_GROUPS;
-
 export default defineConfig({
   test: {
     setupFiles: ['tests/framework/setup.ts'],
-    projects: groups.map((group) => ({
+    projects: TEST_GROUPS.map((group) => ({
       extends: true,
       test: {
         name: group.name,

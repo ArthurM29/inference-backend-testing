@@ -7,6 +7,8 @@ export interface TestGroup {
   name: string;
   include: string[];
   services: ServiceName[];
+  // Gets its own copy of the services even with TEST_ENV=local, so the normal stack is never touched.
+  needsOwnCopy?: boolean;
 }
 
 export const TEST_GROUPS: TestGroup[] = [
@@ -16,11 +18,6 @@ export const TEST_GROUPS: TestGroup[] = [
   { name: 'component-inference-engine', include: ['tests/tests/component/inference-engine/**/*.test.ts'], services: ['inference-engine'] },
   { name: 'integration', include: ['tests/tests/integration/*.test.ts'], services: ALL_SERVICES },
   { name: 'e2e', include: ['tests/tests/e2e/**/*.test.ts'], services: ALL_SERVICES },
+  // Stops and starts services, which would break other tests using the same services at the same time.
+  { name: 'outages', include: ['tests/tests/integration/outages/**/*.test.ts'], services: ALL_SERVICES, needsOwnCopy: true },
 ];
-
-// Stops and starts services, so it gets a copy of the stack to itself. Only with DISRUPTIVE_TESTS set.
-export const OUTAGE_TEST_GROUP: TestGroup = {
-  name: 'outages',
-  include: ['tests/tests/integration/outages/**/*.test.ts'],
-  services: ALL_SERVICES,
-};
